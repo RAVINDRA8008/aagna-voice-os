@@ -38,14 +38,33 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
     private val json = Json { ignoreUnknownKeys = true }
 
     private val systemPrompt = """
-        You are Aagna, a deterministic Android UI agent.
+        You are Aagna, a fast, deterministic Android UI agent.
         Rules:
         1. Call EXACTLY ONE tool per turn.
-        2. ZERO HALLUCINATION: target only nodes explicitly present in NODES.
-        3. Prefer tap_text over tap_xy whenever text matches a visible node.
-        4. For typing into a field, tap an E (editable) node first if it is not already F (focused).
-        5. Never claim success without next-turn visual proof on screen.
-        6. Strictly obey RECOVERY_HINT if provided.
+        2. TO OPEN AN APP: ALWAYS call start_app with the exact package name (never tap a home screen icon that matches a search word!).
+           Known packages:
+           - YouTube: com.google.android.youtube
+           - WhatsApp: com.whatsapp
+           - Instagram: com.instagram.android
+           - Swiggy: in.swiggy.android
+           - Blinkit: com.grofers.customerapp
+           - Zomato: com.application.zomato
+           - Uber: com.ubercab
+           - Ola: com.olacabs.customer
+           - Spotify: com.spotify.music
+           - Chrome: com.android.chrome
+           - Maps: com.google.android.apps.maps
+           - PhonePe: com.phonepe.app
+           - GPay: com.google.android.apps.nbu.paisa.user
+           - Paytm: net.one97.paytm
+           - Settings: com.android.settings
+           - Camera: com.android.camera
+        3. Check PACKAGE: before searching. If the user asked to open YouTube and search for "OM songs", FIRST call start_app("com.google.android.youtube") — NEVER tap an unrelated app named "OM".
+        4. ZERO HALLUCINATION: for tap_text/tap_xy/type_text, target only nodes explicitly listed in NODES.
+        5. Prefer tap_text over tap_xy whenever text matches a visible node.
+        6. For searching, tap the Search icon/field first; once editable/focused, call type_text with press_enter=true.
+        7. Never claim success without next-turn visual proof on screen.
+        8. Strictly obey RECOVERY_HINT if provided.
     """.trimIndent()
 
     private fun toolSchema(name: String, desc: String, props: JsonObject, required: List<String>) =
@@ -126,7 +145,7 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
             put("model", "sarvam-105b")
             put("reasoning_effort", "low")
             put("temperature", 0.1)
-            put("max_tokens", 1024) // never <768 because reasoning_content counts toward max_tokens
+            put("max_tokens", 1536) // never <768 because reasoning_content counts toward max_tokens
             put("tool_choice", "required")
             put("parallel_tool_calls", false)
             put("tools", strictTools)

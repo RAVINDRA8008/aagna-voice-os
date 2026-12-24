@@ -147,6 +147,21 @@ class AgentLoopEngine(
         val state = LoopRecoveryState()
         var recoveryHint = ""
 
+        // Step 0 deterministic app launch: never let the LLM tap a random home-screen icon!
+        val desiredPkg = detectRequestedAppPackage(userGoal, a11y)
+        if (desiredPkg != null) {
+            val currentPkg = a11y.readPrunedScreen().packageName
+            if (currentPkg != desiredPkg) {
+                onStatus("Opening app...")
+                val launched = a11y.startApp(desiredPkg)
+                if (launched) {
+                    delay(900L)
+                    a11y.waitForStableScreen()
+                    state.recordStep("start_app($desiredPkg)", "init")
+                }
+            }
+        }
+
         while (isCurrentTurn(turnId)) {
             val screen = a11y.readPrunedScreen()
             costTracker.recordUiTree(screen.elapsedMs)
@@ -221,16 +236,47 @@ class AgentLoopEngine(
             cancelBuddy.set(true)
             onStatus("${action.toolName}: ${action.targetText.take(22)}")
             val ok = executeAction(a11y, action, screen)
-            state.recordStep(action.toolName, screen.screenHash)
+            state.recordStep("${action.toolName}(${action.targetText.take(18)})", screen.screenHash)
 
             val rec = state.nextRecovery(screen, lastTool = action.toolName, lastFailed = !ok)
             if (rec.kind == "handoff") {
                 onHandoff(rec.reason)
-                onSpeak("Handing over to you: ${rec.reason}.", false)
+                onSpeak(LocalizedCopy.handoff(langCode), false)
                 return
             }
             recoveryHint = if (rec.kind != "none") rec.reason else ""
         }
+    }
+
+    private fun detectRequestedAppPackage(goal: String, a11y: AagnaAccessibilityService): String? {
+        val low = goal.lowercase()
+        val aliases = listOf(
+            listOf("youtube", "yt", "యూట్యూబ్", "यूट्यूब") to "com.google.android.youtube",
+            listOf("whatsapp", "wa", "వాట్సాప్", "व्हाट्सएप") to "com.whatsapp",
+            listOf("instagram", "insta", "ig", "ఇన్‌స్టా", "इंस्टाग्राम") to "com.instagram.android",
+            listOf("swiggy", "స్విగ్గి", "स्विगी") to "in.swiggy.android",
+            listOf("blinkit", "బ్లింకిట్", "ब्लिंकिट") to "com.grofers.customerapp",
+            listOf("zomato", "జొమాటో", "ज़ोमैटो") to "com.application.zomato",
+            listOf("uber", "ఉబర్", "उबर") to "com.ubercab",
+            listOf("ola", "ఓలా", "ओला") to "com.olacabs.customer",
+            listOf("spotify", "స్పాటిఫై", "स्पॉटिफाई") to "com.spotify.music",
+            listOf("chrome", "క్రోమ్", "क्रोम") to "com.android.chrome",
+            listOf("maps", "మ్యాప్స్", "मैप्स") to "com.google.android.apps.maps",
+            listOf("phonepe", "ఫోన్ పే", "फोनपे") to "com.phonepe.app",
+            listOf("gpay", "google pay") to "com.google.android.apps.nbu.paisa.user",
+            listOf("paytm", "పేటీఎం", "पेटीएम") to "net.one97.paytm",
+            listOf("settings", "సెట్టింగ్స్", "सेटिंग्स") to "com.android.settings"
+        )
+        for ((keys, pkg) in aliases) {
+            if (keys.any { k ->
+                    if (k.length <= 2) Regex("\\b${Regex.escape(k)}\\b").containsMatchIn(low)
+                    else low.contains(k)
+                }
+            ) {
+                return com.aagna.os.accessibility.AppResolver.resolvePackage(pkg, a11y) ?: pkg
+            }
+        }
+        return null
     }
 
     suspend fun confirmAndExecutePending(): Boolean {
