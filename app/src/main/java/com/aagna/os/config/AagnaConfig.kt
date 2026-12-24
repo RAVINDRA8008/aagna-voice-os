@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.aagna.os.BuildConfig
 
 object SarvamEndpoints {
     const val STT_WS_URL = "wss://api.sarvam.ai/speech-to-text-realtime/ws"
@@ -54,7 +55,10 @@ class AagnaConfig(context: Context) {
     private val prefs: SharedPreferences = createSecurePrefs(context.applicationContext)
 
     var sarvamApiKey: String
-        get() = prefs.getString(KEY_API_KEY, "") ?: ""
+        get() {
+            val saved = prefs.getString(KEY_API_KEY, "") ?: ""
+            return saved.ifBlank { BuildConfig.DEFAULT_SARVAM_API_KEY }
+        }
         set(value) = prefs.edit().putString(KEY_API_KEY, value.trim()).apply()
 
     var defaultLang: String
@@ -66,9 +70,12 @@ class AagnaConfig(context: Context) {
             ?: VerifiedSpeakers.speakerFor(defaultLang)
         set(value) = prefs.edit().putString(KEY_SPEAKER, value).apply()
 
-    /** Optional NDA-safe custom model ID for Sarvam's latest TTS model (empty by default). */
+    /** Optional NDA-safe custom model ID for Sarvam's latest TTS model (empty on public builds). */
     var customExpressiveTtsModel: String
-        get() = prefs.getString(KEY_EXPRESSIVE_MODEL, "") ?: ""
+        get() {
+            val saved = prefs.getString(KEY_EXPRESSIVE_MODEL, "") ?: ""
+            return saved.ifBlank { BuildConfig.DEFAULT_EXPRESSIVE_MODEL }
+        }
         set(value) = prefs.edit().putString(KEY_EXPRESSIVE_MODEL, value.trim()).apply()
 
     val expressiveTtsEnabled: Boolean

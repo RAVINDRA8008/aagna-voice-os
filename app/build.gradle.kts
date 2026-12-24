@@ -1,8 +1,19 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val localApiKey = (localProps.getProperty("SARVAM_API_KEY") ?: System.getenv("SARVAM_API_KEY") ?: "")
+    .replace("\"", "\\\"")
+val localExpressiveModel = (localProps.getProperty("SARVAM_EXPRESSIVE_MODEL") ?: System.getenv("SARVAM_EXPRESSIVE_MODEL") ?: "")
+    .replace("\"", "\\\"")
 
 android {
     namespace = "com.aagna.os"
@@ -12,10 +23,16 @@ android {
         applicationId = "com.aagna.os"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "DEFAULT_SARVAM_API_KEY", "\"$localApiKey\"")
+        buildConfigField("String", "DEFAULT_EXPRESSIVE_MODEL", "\"$localExpressiveModel\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {

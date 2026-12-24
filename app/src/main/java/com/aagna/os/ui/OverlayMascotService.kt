@@ -191,20 +191,22 @@ class OverlayMascotService : Service() {
         val tab = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            background = liquidGlassDrawable(26)
-            layoutParams = FrameLayout.LayoutParams(dp(52), dp(76))
+            background = liquidGlassDrawable(26, "#70FFFFFF")
+            layoutParams = FrameLayout.LayoutParams(dp(54), dp(78))
+            elevation = dp(12).toFloat()
             addView(mascotView, LinearLayout.LayoutParams(dp(44), dp(44)))
         }
         attachDragAndTap(tab)
         collapsedTab = tab
 
-        // Expanded Drawer: 288dp wide, 28dp corner radius
+        // Expanded Drawer: 300dp wide, 28dp concentric radius, elevated frosted Liquid Glass
         val drawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            background = liquidGlassDrawable(28)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-            layoutParams = FrameLayout.LayoutParams(dp(288), WindowManager.LayoutParams.WRAP_CONTENT)
+            background = liquidGlassDrawable(28, "#66FFFFFF")
+            elevation = dp(20).toFloat()
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = FrameLayout.LayoutParams(dp(300), WindowManager.LayoutParams.WRAP_CONTENT)
         }
 
         val header = LinearLayout(this).apply {
@@ -219,16 +221,52 @@ class OverlayMascotService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f)
         }
         val closeBtn = Button(this).apply {
-            text = "Hide"
+            text = "Done"
+            isAllCaps = false
             setTextColor(Color.parseColor("#3F9EFF"))
+            textSize = 14f
+            stateListAnimator = null
             setBackgroundColor(Color.TRANSPARENT)
             minWidth = dp(44)
-            minHeight = dp(44)
+            minHeight = dp(40)
             setOnClickListener { collapseDrawer() }
         }
         header.addView(title)
         header.addView(closeBtn)
         drawer.addView(header)
+
+        // One-tap Quick App launchers inside the floating drawer
+        val appRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(2), 0, dp(8))
+        }
+        listOf(
+            "Swiggy" to "in.swiggy.android",
+            "WhatsApp" to "com.whatsapp",
+            "Uber" to "com.ubercab",
+            "Blinkit" to "com.grofers.customerapp"
+        ).forEach { (label, pkg) ->
+            val chip = Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 11f
+                stateListAnimator = null
+                setTextColor(Color.parseColor("#EBEBF5"))
+                setPadding(dp(2), 0, dp(2), 0)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(9).toFloat()
+                    setColor(Color.parseColor("#3A3A3C"))
+                }
+                layoutParams = LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(4) }
+                setOnClickListener {
+                    val ok = AagnaAccessibilityService.instance?.startApp(pkg) ?: false
+                    captionView?.text = if (ok) "Opening $label..." else "Enable Accessibility to launch $label."
+                    if (ok) collapseDrawer()
+                }
+            }
+            appRow.addView(chip)
+        }
+        drawer.addView(appRow)
 
         captionView = TextView(this).apply {
             text = "Tap Listen to speak in Telugu, Hindi, Tamil, or English."
@@ -417,15 +455,19 @@ class OverlayMascotService : Service() {
 
         val micBtn = Button(this).apply {
             text = "Listen / Stop"
+            isAllCaps = false
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            stateListAnimator = null
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(16).toFloat()
-                setColor(Color.parseColor("#0974DF"))
+                setColor(Color.parseColor("#0A84FF"))
             }
             minHeight = dp(48)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(10) }
             setOnClickListener { toggleListening() }
         }
         drawer.addView(micBtn)
