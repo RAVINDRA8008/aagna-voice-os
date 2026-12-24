@@ -255,7 +255,7 @@ class OverlayMascotService : Service() {
             elevation = dp(16).toFloat()
             setPadding(dp(8), dp(5), dp(14), dp(5))
             layoutParams = FrameLayout.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(42))
-            setOnClickListener { expandDrawer(autoListen = false) }
+            setOnClickListener { expandDrawer(autoListen = true) }
         }
         pill.addView(pillMascot, LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) })
         dynamicPillText = TextView(this).apply {

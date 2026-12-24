@@ -138,39 +138,76 @@ class AagnaAccessibilityService : AccessibilityService() {
     }
 
     fun typeText(text: String, nodeId: Int? = null, screen: PrunedScreen? = null, submit: Boolean = false): Boolean {
-        val target = findEditableNode(screen?.nodeById(nodeId ?: -1)) ?: rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (target != null) {
-            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-            val args = Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-            }
-            val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-            if (ok && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
-            }
-            return ok
+        val prunedTarget = if (nodeId != null) screen?.nodeById(nodeId) else null
+        val target = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: findEditableNode(prunedTarget)
+            ?: findEditableNode(null)
+            ?: return false
+
+        target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        return false
+        val ok = target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (ok && submit) {
+            var submitted = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                submitted = target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }
+            if (!submitted) {
+                // Fallback: try tapping the soft keyboard's Search/Enter/Go key in IME window
+                try {
+                    val imeWin = windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                    val imeRoot = imeWin?.root
+                    if (imeRoot != null) {
+                        for (lbl in listOf("Search", "Enter", "Go", "Done", "Send")) {
+                            val keys = imeRoot.findAccessibilityNodeInfosByText(lbl)
+                            if (keys.isNotEmpty()) {
+                                if (keys.first().performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                                    submitted = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+        }
+        return ok
     }
 
     private fun findEditableNode(pruned: PrunedNode?): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.addLast(root)
-        val rect = Rect()
-        while (queue.isNotEmpty()) {
-            val n = queue.removeFirst()
-            if (n.isEditable) {
-                if (pruned == null) return n
-                n.getBoundsInScreen(rect)
-                if (kotlin.math.abs(rect.centerX() - pruned.centerX) < 80 &&
-                    kotlin.math.abs(rect.centerY() - pruned.centerY) < 80
-                ) {
-                    return n
+        val roots = mutableListOf<AccessibilityNodeInfo>()
+        rootInActiveWindow?.let { roots.add(it) }
+        try {
+            windows.forEach { w ->
+                if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    w.root?.let { roots.add(it) }
                 }
             }
-            for (i in 0 until n.childCount) {
-                n.getChild(i)?.let { queue.addLast(it) }
+        } catch (_: Exception) {}
+
+        val rect = Rect()
+        for (root in roots) {
+            val queue = ArrayDeque<AccessibilityNodeInfo>()
+            queue.addLast(root)
+            while (queue.isNotEmpty()) {
+                val n = queue.removeFirst()
+                val cls = n.className?.toString() ?: ""
+                val isInput = n.isEditable || cls.contains("EditText", ignoreCase = true)
+                if (isInput) {
+                    if (pruned == null) return n
+                    n.getBoundsInScreen(rect)
+                    if (kotlin.math.abs(rect.centerX() - pruned.centerX) < 120 &&
+                        kotlin.math.abs(rect.centerY() - pruned.centerY) < 120
+                    ) {
+                        return n
+                    }
+                }
+                for (i in 0 until n.childCount) {
+                    n.getChild(i)?.let { queue.addLast(it) }
+                }
             }
         }
         return null
