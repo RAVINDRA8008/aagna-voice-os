@@ -51,7 +51,7 @@ class BulbulTtsClient(
         onAudioChunk: (ByteArray) -> Unit,
         onCaption: (String) -> Unit = {}
     ): Double {
-        val clean = DuplexVoiceManager.stripTtsTags(text, stripBrackets = false)
+        val clean = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
         if (clean.isEmpty()) return 0.0
         onCaption(clean)
         if (apiKey.isBlank()) return 0.0
@@ -76,8 +76,8 @@ class BulbulTtsClient(
                         put("target_language_code", langCode)
                         put("output_audio_codec", "linear16")
                         put("speech_sample_rate", 16000)
-                        put("pace", 1.05)
-                        put("pitch", 0.05)
+                        put("pace", 1.02)
+                        put("pitch", 0.08)
                         put("min_buffer_size", 30)
                         put("max_chunk_length", 150)
                     }

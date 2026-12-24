@@ -94,17 +94,20 @@ class ExpressiveTtsClient(
             return "bulbul_fallback"
         }
 
-        val expressiveText = sanitizeExpressiveTags(text)
+        // Strictly strip ALL <...> and [...] tags so zero instructions or tag names are ever spoken aloud
+        val cleanText = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
         val ok = withContext(Dispatchers.IO) {
             try {
-                onCaption(captionText)
-                for (chunk in splitChunks(expressiveText, maxChars = 500)) {
+                onCaption(cleanText)
+                for (chunk in splitChunks(cleanText, maxChars = 500)) {
                     if (!isCurrentTurn(turnId)) return@withContext true
                     val body = buildJsonObject {
                         put("model", config.customExpressiveTtsModel)
                         put("text", chunk)
                         put("speaker", speaker)
                         put("language_code", langCode)
+                        put("pace", 1.02)
+                        put("pitch", 0.08)
                         put("output_audio_codec", "linear16")
                         put("speech_sample_rate", 16000)
                     }.toString().toRequestBody("application/json".toMediaType())
