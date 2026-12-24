@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -21,13 +22,15 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.aagna.os.accessibility.AagnaAccessibilityService
 import androidx.core.app.NotificationCompat
+import com.aagna.os.accessibility.AagnaAccessibilityService
 import com.aagna.os.agent.AgentLoopEngine
+import com.aagna.os.agent.LocalizedCopy
 import com.aagna.os.agent.PendingSafetyHold
 import com.aagna.os.agent.PrismSafetyGate
 import com.aagna.os.agent.SarvamBuddyClient
 import com.aagna.os.agent.SarvamPlannerClient
+import com.aagna.os.agent.SarvamTranslateClient
 import com.aagna.os.config.AagnaConfig
 import com.aagna.os.config.CostTracker
 import com.aagna.os.voice.BulbulTtsClient
@@ -80,20 +83,31 @@ class OverlayMascotService : Service() {
     private var safetyTitleView: TextView? = null
     private var isExpanded = false
     private var isListening = false
+    private var telemetryExpanded = false
     @Volatile private var activeLang: String = "te-IN"
-    private val langBtns = mutableMapOf<String, Button>()
+    private lateinit var translateClient: SarvamTranslateClient
+    private var langBadge: TextView? = null
+    private var dynamicPill: LinearLayout? = null
+    private var dynamicPillText: TextView? = null
+    private var dynamicMascot: MascotCanvasView? = null
 
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
         config = AagnaConfig(this)
         activeLang = config.defaultLang
+        translateClient = SarvamTranslateClient(httpClient)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         duplex = DuplexVoiceManager(
             onFlushAudio = { audioEngine.flushPlayback() },
             onCloseTtsWs = { tts.closeActive() },
-            onStateChange = { st -> scope.launch { mascotView.state = st } }
+            onStateChange = { st ->
+                scope.launch {
+                    mascotView.state = st
+                    dynamicMascot?.state = st
+                }
+            }
         )
         tts = BulbulTtsClient(httpClient, duplex.wsStagger)
         expressiveTts = ExpressiveTtsClient(httpClient, tts)
@@ -111,9 +125,11 @@ class OverlayMascotService : Service() {
                 scope.launch {
                     val detected = com.aagna.os.config.VerifiedSpeakers.resolveDetectedLang(text, lang, activeLang)
                     activeLang = detected
-                    refreshLangPills()
+                    refreshLangBadge()
                     captionView?.text = text
+                    dynamicPillText?.text = text.take(28)
                     if (isFinal) {
+                        rootView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         if (agentLoop.pendingHold != null) {
                             handleVoiceConfirmation(text, detected)
                         } else {
@@ -221,9 +237,19 @@ class OverlayMascotService : Service() {
         val title = TextView(this).apply {
             text = "Aagna"
             setTextColor(Color.WHITE)
-            textSize = 17f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = 18f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, WindowManager.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        langBadge = TextView(this).apply {
+            text = "Auto"
+            setTextColor(Color.parseColor("#32D74B"))
+            textSize = 11f
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(99).toFloat()
+                setColor(Color.parseColor("#2432D74B"))
+            }
         }
         val closeBtn = Button(this).apply {
             text = "Done"
@@ -237,6 +263,7 @@ class OverlayMascotService : Service() {
             setOnClickListener { collapseDrawer() }
         }
         header.addView(title)
+        header.addView(langBadge)
         header.addView(closeBtn)
         drawer.addView(header)
 
@@ -281,48 +308,20 @@ class OverlayMascotService : Service() {
         }
         drawer.addView(captionView)
 
-        // Language pills (auto-updated when you speak in any language)
-        val langRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(8))
-        }
-        listOf("te-IN" to "TE", "hi-IN" to "HI", "ta-IN" to "TA", "en-IN" to "EN").forEach { (code, shortLbl) ->
-            val b = Button(this).apply {
-                text = shortLbl
-                isAllCaps = false
-                textSize = 11f
-                stateListAnimator = null
-                minHeight = dp(34)
-                minimumHeight = dp(34)
-                setPadding(dp(4), 0, dp(4), 0)
-                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) }
-                setOnClickListener {
-                    activeLang = code
-                    config.defaultLang = code
-                    refreshLangPills()
-                    captionView?.text = "Auto language: $code (${config.resolveSpeaker(code)})"
-                }
-            }
-            langBtns[code] = b
-            langRow.addView(b)
-        }
-        refreshLangPills()
-        drawer.addView(langRow)
-
-        // Text command fallback row
+        // Text command bar (no manual language buttons — auto-detects on Run too)
         val cmdRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, dp(8))
         }
         val cmdInput = EditText(this).apply {
-            hint = "Type a command..."
-            setHintTextColor(Color.parseColor("#99EBEBF5"))
+            hint = "Ask Aagna anything..."
+            setHintTextColor(Color.parseColor("#80EBEBF5"))
             setTextColor(Color.WHITE)
             textSize = 13f
             setSingleLine(true)
-            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(12).toFloat()
                 setColor(Color.parseColor("#2C2C2E"))
             }
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
@@ -330,14 +329,16 @@ class OverlayMascotService : Service() {
             setOnClickListener { setOverlayFocusable(true) }
         }
         val runBtn = Button(this).apply {
-            text = "Run"
-            textSize = 12f
+            text = "Go"
+            isAllCaps = false
+            textSize = 13f
+            stateListAnimator = null
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(12).toFloat()
                 setColor(Color.parseColor("#FF9F0A"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(40))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(40))
             setOnClickListener {
                 val txt = cmdInput.text.toString().trim()
                 if (txt.isNotEmpty()) {
@@ -345,7 +346,7 @@ class OverlayMascotService : Service() {
                     setOverlayFocusable(false)
                     val detected = com.aagna.os.config.VerifiedSpeakers.resolveDetectedLang(txt, "auto", activeLang)
                     activeLang = detected
-                    refreshLangPills()
+                    refreshLangBadge()
                     if (agentLoop.pendingHold != null) {
                         handleVoiceConfirmation(txt, detected)
                     } else {
@@ -358,32 +359,50 @@ class OverlayMascotService : Service() {
         cmdRow.addView(runBtn)
         drawer.addView(cmdRow)
 
-        // Quick actions row: Read screen + Stop
+        // Quick actions row: Read screen + Translate + Stop
         val utilRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, dp(8))
         }
         val readBtn = Button(this).apply {
-            text = "Read screen"
+            text = "Read"
+            isAllCaps = false
             textSize = 12f
+            stateListAnimator = null
             setTextColor(Color.parseColor("#3F9EFF"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(Color.parseColor("#2C2C2E"))
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) }
             setOnClickListener { readScreenAloud() }
+        }
+        val translateBtn = Button(this).apply {
+            text = "Translate"
+            isAllCaps = false
+            textSize = 12f
+            stateListAnimator = null
+            setTextColor(Color.parseColor("#32D74B"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#2C2C2E"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(5) }
+            setOnClickListener { translateScreenAloud() }
         }
         val stopBtn = Button(this).apply {
             text = "Stop"
+            isAllCaps = false
             textSize = 12f
+            stateListAnimator = null
             setTextColor(Color.parseColor("#FF453A"))
             background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(Color.parseColor("#2C2C2E"))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(72), dp(38))
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(38))
             setOnClickListener {
+                rootView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 isListening = false
                 audioEngine.stopRecording()
                 stt.close()
@@ -391,10 +410,12 @@ class OverlayMascotService : Service() {
                 safetyBox?.visibility = View.GONE
                 duplex.triggerBargeIn()
                 duplex.setState(DuplexState.IDLE)
-                captionView?.text = "Stopped."
+                captionView?.text = LocalizedCopy.cancelled(activeLang)
+                dynamicPill?.visibility = View.GONE
             }
         }
         utilRow.addView(readBtn)
+        utilRow.addView(translateBtn)
         utilRow.addView(stopBtn)
         drawer.addView(utilRow)
 
@@ -479,8 +500,35 @@ class OverlayMascotService : Service() {
         }
         drawer.addView(telemetryView)
 
+        // Slim Dynamic Top Pill shown while executing taps (never blocks Send/Pay buttons)
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            background = liquidGlassDrawable(22, "#66FFFFFF")
+            elevation = dp(14).toFloat()
+            setPadding(dp(8), dp(5), dp(12), dp(5))
+            layoutParams = FrameLayout.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, dp(38)
+            )
+            setOnClickListener { expandDrawer() }
+        }
+        dynamicMascot = MascotCanvasView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(7) }
+        }
+        dynamicPillText = TextView(this).apply {
+            text = "Working..."
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            fontFeatureSettings = "tnum"
+        }
+        pill.addView(dynamicMascot)
+        pill.addView(dynamicPillText)
+        dynamicPill = pill
+
         expandedDrawer = drawer
         container.addView(tab)
+        container.addView(pill)
         container.addView(drawer)
         rootView = container
         wm.addView(container, lp)
@@ -548,12 +596,15 @@ class OverlayMascotService : Service() {
     private fun expandDrawer() {
         isExpanded = true
         collapsedTab?.visibility = View.GONE
+        dynamicPill?.visibility = View.GONE
         expandedDrawer?.visibility = View.VISIBLE
+        rootView?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     private fun collapseDrawer() {
         isExpanded = false
         expandedDrawer?.visibility = View.GONE
+        dynamicPill?.visibility = View.GONE
         collapsedTab?.visibility = View.VISIBLE
     }
 
@@ -579,18 +630,8 @@ class OverlayMascotService : Service() {
         }
     }
 
-    private fun startGoal(goal: String, langCode: String) {
-        isListening = false
-        audioEngine.stopRecording()
-        stt.close()
-        val tid = duplex.nextTurnId()
-        duplex.setState(DuplexState.THINKING)
-        // Auto-tuck during taps so bottom Send/Pay buttons remain visible
-        collapseDrawer()
-        scope.launch {
-            agentLoop.runGoal(scope, goal, langCode, tid, duplex::isCurrentTurn)
-        }
-    }
+    private fun startGoal(goal: String, langCode: String) =
+        startGoalWithDynamicPill(goal, langCode)
 
     private fun handleVoiceConfirmation(utterance: String, langCode: String) {
         val hold = agentLoop.pendingHold ?: return
@@ -622,14 +663,44 @@ class OverlayMascotService : Service() {
         expandDrawer()
     }
 
-    private fun refreshLangPills() {
-        langBtns.forEach { (k, btn) ->
-            val active = k == activeLang
-            btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
-            btn.background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor(if (active) "#0A84FF" else "#2C2C2E"))
-            }
+    private fun refreshLangBadge() {
+        langBadge?.text = "Auto · ${LocalizedCopy.langDisplayName(activeLang)}"
+    }
+
+    private fun translateScreenAloud() {
+        val a11y = AagnaAccessibilityService.instance
+        if (a11y == null) {
+            captionView?.text = "Enable Accessibility Service first."
+            return
+        }
+        val screen = a11y.readPrunedScreen()
+        val items = screen.nodes.mapNotNull { it.text.takeIf(String::isNotBlank) }.take(6)
+        if (items.isEmpty()) {
+            captionView?.text = "Nothing readable on screen."
+            return
+        }
+        val sourceText = items.joinToString(", ")
+        captionView?.text = "Translating..."
+        duplex.nextTurnId()
+        scope.launch {
+            val translated = translateClient.translate(config.sarvamApiKey, sourceText, activeLang)
+            captionView?.text = translated
+            speakText(translated, expressive = true)
+        }
+    }
+
+    private fun startGoalWithDynamicPill(goal: String, langCode: String) {
+        isListening = false
+        audioEngine.stopRecording()
+        stt.close()
+        val tid = duplex.nextTurnId()
+        duplex.setState(DuplexState.THINKING)
+        collapsedTab?.visibility = View.GONE
+        expandedDrawer?.visibility = View.GONE
+        dynamicPillText?.text = goal.take(24)
+        dynamicPill?.visibility = View.VISIBLE
+        scope.launch {
+            agentLoop.runGoal(scope, goal, langCode, tid, duplex::isCurrentTurn)
         }
     }
 

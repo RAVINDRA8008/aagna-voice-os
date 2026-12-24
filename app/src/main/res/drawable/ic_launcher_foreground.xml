@@ -5,82 +5,85 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Outer translucent voice wave ring -->
+    <!-- Cute leaf tuft -->
     <path
-        android:pathData="M54,54m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0"
-        android:fillColor="#00000000"
-        android:strokeWidth="1.6">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:startX="23"
-                android:startY="23"
-                android:endX="85"
-                android:endY="85"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#CC0A84FF" />
-                <item android:offset="0.5" android:color="#AA64D2FF" />
-                <item android:offset="1.0" android:color="#AAFF9F0A" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:pathData="M48,26 C46,19 52,16 55,21 L54,30 Z"
+        android:fillColor="#34C759" />
+    <path
+        android:pathData="M55,24 C59,19 63,22 59,28 L54,31 Z"
+        android:fillColor="#7CE897" />
 
-    <!-- Sleek pearlescent squircle shell -->
+    <!-- Cute rounded side flippers -->
     <path
-        android:pathData="M34,37 C34,29 42,26 54,26 C66,26 74,29 74,37 L74,71 C74,79 66,82 54,82 C42,82 34,79 34,71 Z"
-        android:fillAlpha="0">
-    </path>
+        android:pathData="M24,52 C20,56 22,68 29,67 C33,66 34,55 30,51 Z"
+        android:fillColor="#14B88A" />
     <path
-        android:pathData="M32,44 C32,33 41,28 54,28 C67,28 76,33 76,44 L76,64 C76,75 67,80 54,80 C41,80 32,75 32,64 Z">
+        android:pathData="M84,52 C88,56 86,68 79,67 C75,66 74,55 78,51 Z"
+        android:fillColor="#14B88A" />
+
+    <!-- Plump adorable bean body -->
+    <path
+        android:pathData="M54,28 C72,28 80,44 79,62 C78,76 68,82 54,82 C40,82 30,76 29,62 C28,44 36,28 54,28 Z">
         <aapt:attr name="android:fillColor">
             <gradient
-                android:startX="36"
+                android:startX="54"
                 android:startY="28"
-                android:endX="72"
-                android:endY="80"
+                android:endX="54"
+                android:endY="82"
                 android:type="linear">
-                <item android:offset="0.0" android:color="#FFFFFF" />
-                <item android:offset="0.65" android:color="#E5E5EA" />
-                <item android:offset="1.0" android:color="#C7C7CC" />
+                <item android:offset="0.0" android:color="#38E5A2" />
+                <item android:offset="1.0" android:color="#14B88A" />
             </gradient>
         </aapt:attr>
     </path>
 
-    <!-- Dark sapphire visor -->
+    <!-- Soft forehead highlight -->
     <path
-        android:pathData="M38,47 C38,41 43,39 54,39 C65,39 70,41 70,47 L70,59 C70,65 65,67 54,67 C43,67 38,65 38,59 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="38"
-                android:startY="39"
-                android:endX="70"
-                android:endY="67"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#1C2230" />
-                <item android:offset="1.0" android:color="#0A0D14" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:pathData="M41,36 C45,32 54,32 57,35 C53,39 45,39 41,36 Z"
+        android:fillColor="#66FFFFFF" />
 
-    <!-- Luminous expressive eyes -->
+    <!-- Creamy tummy oval -->
     <path
-        android:pathData="M46,53m-3.6,0a3.6,4.4 0,1 1,7.2 0a3.6,4.4 0,1 1,-7.2 0"
-        android:fillColor="#64D2FF" />
-    <path
-        android:pathData="M62,53m-3.6,0a3.6,4.4 0,1 1,7.2 0a3.6,4.4 0,1 1,-7.2 0"
-        android:fillColor="#64D2FF" />
+        android:pathData="M54,60m-14,0a14,13 0,1 1,28 0a14,13 0,1 1,-28 0"
+        android:fillColor="#48FFFFFF" />
 
-    <!-- Specular eye highlights -->
+    <!-- Big expressive white eyes -->
     <path
-        android:pathData="M45,51.2m-1.1,0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0"
+        android:pathData="M45,51m-6.4,0a6.4,7.6 0,1 1,12.8 0a6.4,7.6 0,1 1,-12.8 0"
         android:fillColor="#FFFFFF" />
     <path
-        android:pathData="M61,51.2m-1.1,0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0"
+        android:pathData="M63,51m-6.4,0a6.4,7.6 0,1 1,12.8 0a6.4,7.6 0,1 1,-12.8 0"
         android:fillColor="#FFFFFF" />
 
-    <!-- Tiny warm voice smile bar -->
+    <!-- Dark pupils -->
     <path
-        android:pathData="M50.5,60.5 L57.5,60.5"
-        android:strokeWidth="2.1"
+        android:pathData="M45,51.6m-4.1,0a4.1,5.0 0,1 1,8.2 0a4.1,5.0 0,1 1,-8.2 0"
+        android:fillColor="#141923" />
+    <path
+        android:pathData="M63,51.6m-4.1,0a4.1,5.0 0,1 1,8.2 0a4.1,5.0 0,1 1,-8.2 0"
+        android:fillColor="#141923" />
+
+    <!-- Sparkling catchlights -->
+    <path
+        android:pathData="M43.2,49.4m-1.5,0a1.5,1.5 0,1 1,3.0 0a1.5,1.5 0,1 1,-3.0 0"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M61.2,49.4m-1.5,0a1.5,1.5 0,1 1,3.0 0a1.5,1.5 0,1 1,-3.0 0"
+        android:fillColor="#FFFFFF" />
+
+    <!-- Rosy blush cheeks -->
+    <path
+        android:pathData="M37,59m-3.8,0a3.8,2.2 0,1 1,7.6 0a3.8,2.2 0,1 1,-7.6 0"
+        android:fillColor="#99FF8296" />
+    <path
+        android:pathData="M71,59m-3.8,0a3.8,2.2 0,1 1,7.6 0a3.8,2.2 0,1 1,-7.6 0"
+        android:fillColor="#99FF8296" />
+
+    <!-- Joyful curved smile -->
+    <path
+        android:pathData="M49.5,60.2 Q54,65.2 58.5,60.2"
+        android:fillColor="#00000000"
+        android:strokeWidth="2.4"
         android:strokeLineCap="round"
-        android:strokeColor="#FFFFFF" />
+        android:strokeColor="#141923" />
 </vector>

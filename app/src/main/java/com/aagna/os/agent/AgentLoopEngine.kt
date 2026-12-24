@@ -156,7 +156,7 @@ class AgentLoopEngine(
             val preHandoff = state.checkPrePlanHandoff(screen)
             if (preHandoff != null) {
                 onHandoff(preHandoff)
-                onSpeak("Please complete this step directly on your phone.", false)
+                onSpeak(LocalizedCopy.handoff(langCode), false)
                 return
             }
 
@@ -204,8 +204,8 @@ class AgentLoopEngine(
 
             if (verdict.decision == SafetyDecision.HANDOFF) {
                 cancelBuddy.set(true)
-                onHandoff("Sensitive credential screen detected.")
-                onSpeak("Please enter your PIN or OTP directly on your phone.", false)
+                onHandoff(LocalizedCopy.handoff(langCode))
+                onSpeak(LocalizedCopy.handoff(langCode), false)
                 return
             }
 
@@ -214,7 +214,7 @@ class AgentLoopEngine(
                 val hold = PendingSafetyHold(action, verdict, screen.screenHash, userGoal, langCode)
                 pendingHold = hold
                 onSafetyHold(hold)
-                onSpeak("Safety hold. Should I execute ${action.targetText.ifEmpty { action.toolName }}?", false)
+                onSpeak(LocalizedCopy.safetyHold(langCode, action.targetText.ifEmpty { action.toolName }), false)
                 return
             }
 
@@ -252,7 +252,11 @@ class AgentLoopEngine(
         screen: PrunedScreen
     ): Boolean {
         val ok = when (action.toolName) {
-            "start_app" -> a11y.startApp(action.args["package"]?.jsonPrimitive?.content ?: "")
+            "start_app" -> {
+                val rawPkg = action.args["package"]?.jsonPrimitive?.content ?: ""
+                val resolved = com.aagna.os.accessibility.AppResolver.resolvePackage(rawPkg, a11y) ?: rawPkg
+                a11y.startApp(resolved)
+            }
             "tap_text" -> a11y.tapText(
                 action.args["text"]?.jsonPrimitive?.content ?: "",
                 action.args["node_id"]?.jsonPrimitive?.intOrNull,

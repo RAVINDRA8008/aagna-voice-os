@@ -154,42 +154,23 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(testVoiceBtn)
 
-        // Section: Language Segmented Control
-        root.addView(groupHeader("LANGUAGE"))
-        val langCard = insetGroupCard()
-        val segContainer = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            background = pillDrawable("#2C2C2E", 11)
-            setPadding(dp(3), dp(3), dp(3), dp(3))
+        // Auto-language intelligence banner (no manual TE/HI/TA/EN buttons)
+        val autoCard = insetGroupCard()
+        val autoTitle = TextView(this).apply {
+            text = "Automatic Language Match"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         }
-        val langBtns = mutableMapOf<String, Button>()
-        listOf("te-IN" to "Telugu", "hi-IN" to "Hindi", "ta-IN" to "Tamil", "en-IN" to "English").forEach { (code, name) ->
-            val btn = Button(this).apply {
-                text = name
-                isAllCaps = false
-                textSize = 13f
-                stateListAnimator = null
-                setPadding(dp(2), 0, dp(2), 0)
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f)
-                setOnClickListener {
-                    config.defaultLang = code
-                    config.defaultSpeaker = config.resolveSpeaker(code)
-                    updateSegmentStyles(langBtns, code)
-                }
-            }
-            langBtns[code] = btn
-            segContainer.addView(btn)
+        val autoDesc = TextView(this).apply {
+            text = "Just speak naturally in Telugu, Hindi, Tamil, English, or Hinglish. Aagna automatically detects your voice and replies in the exact same language."
+            setTextColor(Color.parseColor("#99EBEBF5"))
+            textSize = 13f
+            setPadding(0, dp(4), 0, 0)
         }
-        updateSegmentStyles(langBtns, config.defaultLang)
-        langCard.addView(segContainer)
-        val speakerHint = TextView(this).apply {
-            text = "Live duplex: bulbul:v4-flash · Code-mix STT: saaras:v4 · Safety: sarvam-prism"
-            setTextColor(Color.parseColor("#80EBEBF5"))
-            textSize = 12f
-            setPadding(dp(2), dp(10), dp(2), dp(2))
-        }
-        langCard.addView(speakerHint)
-        root.addView(langCard)
+        autoCard.addView(autoTitle)
+        autoCard.addView(autoDesc)
+        root.addView(autoCard)
 
         // Section: Permissions (Apple Inset Grouped Rows)
         root.addView(groupHeader("DEVICE ACCESS"))
