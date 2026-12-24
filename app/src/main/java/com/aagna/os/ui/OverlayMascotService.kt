@@ -17,9 +17,11 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.aagna.os.accessibility.AagnaAccessibilityService
 import androidx.core.app.NotificationCompat
 import com.aagna.os.agent.AgentLoopEngine
 import com.aagna.os.agent.PendingSafetyHold
@@ -173,10 +175,7 @@ class OverlayMascotService : Service() {
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else
-                WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -234,10 +233,134 @@ class OverlayMascotService : Service() {
         captionView = TextView(this).apply {
             text = "Tap Listen to speak in Telugu, Hindi, Tamil, or English."
             setTextColor(Color.parseColor("#EBEBF5"))
-            textSize = 15f
-            setPadding(0, dp(8), 0, dp(10))
+            textSize = 14f
+            setPadding(0, dp(4), 0, dp(8))
         }
         drawer.addView(captionView)
+
+        // Language pills (te-IN | hi-IN | ta-IN | en-IN)
+        val langRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val langBtns = mutableMapOf<String, Button>()
+        listOf("te-IN" to "TE", "hi-IN" to "HI", "ta-IN" to "TA", "en-IN" to "EN").forEach { (code, shortLbl) ->
+            val b = Button(this).apply {
+                text = shortLbl
+                textSize = 11f
+                minHeight = dp(34)
+                minimumHeight = dp(34)
+                setPadding(dp(4), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) }
+                setOnClickListener {
+                    config.defaultLang = code
+                    langBtns.forEach { (k, btn) ->
+                        val active = k == code
+                        btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
+                        btn.background = GradientDrawable().apply {
+                            cornerRadius = dp(10).toFloat()
+                            setColor(Color.parseColor(if (active) "#0974DF" else "#2C2C2E"))
+                        }
+                    }
+                    captionView?.text = "Language: $code (${config.resolveSpeaker(code)})"
+                }
+            }
+            val active = config.defaultLang == code
+            b.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
+            b.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor(if (active) "#0974DF" else "#2C2C2E"))
+            }
+            langBtns[code] = b
+            langRow.addView(b)
+        }
+        drawer.addView(langRow)
+
+        // Text command fallback row
+        val cmdRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val cmdInput = EditText(this).apply {
+            hint = "Type a command..."
+            setHintTextColor(Color.parseColor("#99EBEBF5"))
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setSingleLine(true)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#2C2C2E"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
+            setOnFocusChangeListener { _, hasFocus -> setOverlayFocusable(hasFocus) }
+            setOnClickListener { setOverlayFocusable(true) }
+        }
+        val runBtn = Button(this).apply {
+            text = "Run"
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#FF9F0A"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(40))
+            setOnClickListener {
+                val txt = cmdInput.text.toString().trim()
+                if (txt.isNotEmpty()) {
+                    cmdInput.setText("")
+                    setOverlayFocusable(false)
+                    if (agentLoop.pendingHold != null) {
+                        handleVoiceConfirmation(txt, config.defaultLang)
+                    } else {
+                        startGoal(txt, config.defaultLang)
+                    }
+                }
+            }
+        }
+        cmdRow.addView(cmdInput)
+        cmdRow.addView(runBtn)
+        drawer.addView(cmdRow)
+
+        // Quick actions row: Read screen + Stop
+        val utilRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        val readBtn = Button(this).apply {
+            text = "Read screen"
+            textSize = 12f
+            setTextColor(Color.parseColor("#3F9EFF"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#2C2C2E"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+            setOnClickListener { readScreenAloud() }
+        }
+        val stopBtn = Button(this).apply {
+            text = "Stop"
+            textSize = 12f
+            setTextColor(Color.parseColor("#FF453A"))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#2C2C2E"))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(72), dp(38))
+            setOnClickListener {
+                isListening = false
+                audioEngine.stopRecording()
+                stt.close()
+                agentLoop.pendingHold = null
+                safetyBox?.visibility = View.GONE
+                duplex.triggerBargeIn()
+                duplex.setState(DuplexState.IDLE)
+                captionView?.text = "Stopped."
+            }
+        }
+        utilRow.addView(readBtn)
+        utilRow.addView(stopBtn)
+        drawer.addView(utilRow)
 
         // Safety Gate: Hold card (hidden until triggered)
         safetyBox = LinearLayout(this).apply {
@@ -353,6 +476,33 @@ class OverlayMascotService : Service() {
                 else -> false
             }
         }
+    }
+
+    private fun setOverlayFocusable(focusable: Boolean) {
+        val lp = params ?: return
+        lp.flags = if (focusable) {
+            lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        } else {
+            lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        }
+        rootView?.let { try { wm.updateViewLayout(it, lp) } catch (_: Exception) {} }
+    }
+
+    private fun readScreenAloud() {
+        val a11y = AagnaAccessibilityService.instance
+        if (a11y == null) {
+            captionView?.text = "Enable Accessibility Service first."
+            return
+        }
+        val screen = a11y.readPrunedScreen()
+        val items = screen.nodes.mapNotNull { it.text.takeIf(String::isNotBlank) }.take(6)
+        val summary = if (items.isNotEmpty()) {
+            "<happy>On screen right now: ${items.joinToString(", ")}."
+        } else {
+            "I don't see readable text on this screen right now."
+        }
+        duplex.nextTurnId()
+        scope.launch { speakText(summary, expressive = true) }
     }
 
     private fun expandDrawer() {

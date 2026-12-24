@@ -1,7 +1,9 @@
 package com.aagna.os.voice
 
+import android.util.Log
 import com.aagna.os.config.AagnaConfig
 import com.aagna.os.config.SarvamEndpoints
+import com.aagna.os.config.VerifiedSpeakers
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
@@ -15,15 +17,28 @@ import java.util.concurrent.TimeUnit
 /**
  * Optional NDA-safe REST/stream adapter for Sarvam's latest TTS model.
  * Active ONLY when the user configures a custom model ID in Settings.
- * Used strictly for async sign-offs and "Read screen aloud". Falls back to bulbul:v4-flash on error.
+ * Used strictly for async sign-offs and "Read screen aloud".
+ * Sanitizes to only the 12 supported emotion/sound tags and logs `x-tts-warnings`.
+ * Auto-falls back to bulbul:v4-flash on any error.
  */
 class ExpressiveTtsClient(
-    private val baseClient: OkHttpClient,
+    baseClient: OkHttpClient,
     private val fallbackTts: BulbulTtsClient
 ) {
     private val streamClient = baseClient.newBuilder()
         .readTimeout(90, TimeUnit.SECONDS)
         .build()
+
+    fun sanitizeExpressiveTags(text: String): String {
+        // Keep only the 12 supported tags; strip all other <...> / [...] / markdown
+        val cleaned = RE_ANY_ANGLE.replace(text) { m ->
+            if (m.value.lowercase() in ALLOWED_EMOTION_TAGS) m.value.lowercase() else ""
+        }
+        val cleaned2 = RE_ANY_BRACKET.replace(cleaned) { m ->
+            if (m.value.uppercase() in ALLOWED_SOUND_TAGS) m.value.uppercase() else ""
+        }
+        return RE_MARKDOWN.replace(cleaned2, "").replace(RE_WS, " ").trim()
+    }
 
     fun splitChunks(text: String, maxChars: Int = 500): List<String> {
         val cleaned = text.trim()
@@ -63,12 +78,12 @@ class ExpressiveTtsClient(
         onAudioChunk: (ByteArray) -> Unit,
         onCaption: (String) -> Unit = {}
     ): String {
-        val speaker = config.resolveSpeaker(langCode)
+        val speaker = VerifiedSpeakers.expressiveSpeakerFor(langCode)
+        val captionText = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
         if (!config.expressiveTtsEnabled) {
-            val safe = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
             fallbackTts.synthesizeStream(
                 apiKey = config.sarvamApiKey,
-                text = safe,
+                text = captionText,
                 langCode = langCode,
                 speaker = speaker,
                 turnId = turnId,
@@ -79,16 +94,17 @@ class ExpressiveTtsClient(
             return "bulbul_fallback"
         }
 
+        val expressiveText = sanitizeExpressiveTags(text)
         val ok = withContext(Dispatchers.IO) {
             try {
-                onCaption(DuplexVoiceManager.stripTtsTags(text, stripBrackets = true))
-                for (chunk in splitChunks(text)) {
+                onCaption(captionText)
+                for (chunk in splitChunks(expressiveText, maxChars = 500)) {
                     if (!isCurrentTurn(turnId)) return@withContext true
                     val body = buildJsonObject {
                         put("model", config.customExpressiveTtsModel)
                         put("text", chunk)
                         put("speaker", speaker)
-                        put("target_language_code", langCode)
+                        put("language_code", langCode)
                         put("output_audio_codec", "linear16")
                         put("speech_sample_rate", 16000)
                     }.toString().toRequestBody("application/json".toMediaType())
@@ -100,7 +116,13 @@ class ExpressiveTtsClient(
                         .build()
 
                     streamClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@withContext false
+                        resp.header("x-tts-warnings")?.let { warnings ->
+                            Log.w(TAG, "TTS warnings: $warnings")
+                        }
+                        if (!resp.isSuccessful) {
+                            Log.w(TAG, "Expressive TTS HTTP ${resp.code}, falling back to bulbul:v4-flash")
+                            return@withContext false
+                        }
                         val stream = resp.body?.byteStream() ?: return@withContext false
                         val buf = ByteArray(4096)
                         while (isCurrentTurn(turnId)) {
@@ -111,16 +133,16 @@ class ExpressiveTtsClient(
                     }
                 }
                 true
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "Expressive TTS failed: ${e.javaClass.simpleName}, falling back")
                 false
             }
         }
 
         if (!ok) {
-            val safe = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
             fallbackTts.synthesizeStream(
                 apiKey = config.sarvamApiKey,
-                text = safe,
+                text = captionText,
                 langCode = langCode,
                 speaker = speaker,
                 turnId = turnId,
@@ -131,5 +153,20 @@ class ExpressiveTtsClient(
             return "bulbul_fallback"
         }
         return "expressive"
+    }
+
+    companion object {
+        private const val TAG = "ExpressiveTtsClient"
+        private val RE_ANY_ANGLE = Regex("<[^>]+>")
+        private val RE_ANY_BRACKET = Regex("\\[[^\\]]+\\]")
+        private val RE_MARKDOWN = Regex("[*_`#~]+")
+        private val RE_WS = Regex("\\s+")
+
+        private val ALLOWED_EMOTION_TAGS = setOf(
+            "<happy>", "</happy>", "<sad>", "</sad>", "<angry>", "</angry>",
+            "<fear>", "</fear>", "<confused>", "</confused>", "<lust>", "</lust>",
+            "<whisper>", "</whisper>", "<shout>", "</shout>"
+        )
+        private val ALLOWED_SOUND_TAGS = setOf("[LAUGH]", "[CRY]", "[SIGH]", "[COUGH]")
     }
 }

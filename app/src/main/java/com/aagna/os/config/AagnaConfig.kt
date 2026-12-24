@@ -14,18 +14,26 @@ object SarvamEndpoints {
 }
 
 object VerifiedSpeakers {
+    // Narration/companion speakers safe across both bulbul:v4-flash and optional expressive tier
     val DEFAULT_BY_LANG: Map<String, String> = mapOf(
         "en-IN" to "aparna_en_companion",
         "hi-IN" to "roopa_hi_companion",
-        "te-IN" to "kavitha_te_conversation",
+        "te-IN" to "kavitha_te_narration",
         "ta-IN" to "gokul_ta_narration"
     )
 
     val ALL_BY_LANG: Map<String, List<String>> = mapOf(
         "en-IN" to listOf("aparna_en_companion"),
         "hi-IN" to listOf("roopa_hi_companion", "shubh_enhi_companion"),
-        "te-IN" to listOf("kavitha_te_conversation", "kavitha_te_narration", "tarun_te_narration"),
+        "te-IN" to listOf("kavitha_te_narration", "tarun_te_narration"),
         "ta-IN" to listOf("gokul_ta_narration")
+    )
+
+    val EXPRESSIVE_SAFE_BY_LANG: Map<String, String> = mapOf(
+        "en-IN" to "aparna_en_companion",
+        "hi-IN" to "roopa_hi_companion",
+        "te-IN" to "kavitha_te_narration",
+        "ta-IN" to "gokul_ta_narration"
     )
 
     val INDIC_LANGS: Set<String> = setOf("hi-IN", "te-IN", "ta-IN")
@@ -37,6 +45,9 @@ object VerifiedSpeakers {
 
     fun speakerFor(langCode: String): String =
         DEFAULT_BY_LANG[langCode] ?: DEFAULT_BY_LANG.getValue("en-IN")
+
+    fun expressiveSpeakerFor(langCode: String): String =
+        EXPRESSIVE_SAFE_BY_LANG[langCode] ?: EXPRESSIVE_SAFE_BY_LANG.getValue("en-IN")
 }
 
 class AagnaConfig(context: Context) {

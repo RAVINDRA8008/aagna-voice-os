@@ -101,6 +101,44 @@ class MainActivity : AppCompatActivity() {
         keyCard.addView(saveBtn)
         root.addView(keyCard)
 
+        // Card 1.5: Default Voice Language
+        val langCard = surfaceCard()
+        langCard.addView(sectionLabel("Default Voice Language"))
+        val langRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val langButtons = mutableMapOf<String, Button>()
+        listOf("te-IN" to "Telugu", "hi-IN" to "Hindi", "ta-IN" to "Tamil", "en-IN" to "English").forEach { (code, name) ->
+            val btn = Button(this).apply {
+                text = name
+                textSize = 12f
+                minHeight = dp(44)
+                setPadding(dp(4), 0, dp(4), 0)
+                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(4) }
+                setOnClickListener {
+                    config.defaultLang = code
+                    config.defaultSpeaker = config.resolveSpeaker(code)
+                    langButtons.forEach { (k, b) ->
+                        val active = k == code
+                        b.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#3F9EFF"))
+                        b.background = GradientDrawable().apply {
+                            cornerRadius = dp(12).toFloat()
+                            setColor(Color.parseColor(if (active) "#0974DF" else "#2C2C2E"))
+                        }
+                    }
+                    Toast.makeText(this@MainActivity, "$name (${config.resolveSpeaker(code)})", Toast.LENGTH_SHORT).show()
+                }
+            }
+            val active = config.defaultLang == code
+            btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#3F9EFF"))
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor(if (active) "#0974DF" else "#2C2C2E"))
+            }
+            langButtons[code] = btn
+            langRow.addView(btn)
+        }
+        langCard.addView(langRow)
+        root.addView(langCard)
+
         // Card 2: Required Permissions
         val permCard = surfaceCard()
         permCard.addView(sectionLabel("Device Permissions"))
