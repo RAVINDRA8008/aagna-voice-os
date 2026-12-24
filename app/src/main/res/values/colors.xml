@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Apple HIG Dark Palette (tokens.md) -->
+    <color name="bg_primary">#000000</color>
+    <color name="surface_base">#1C1C1E</color>
+    <color name="surface_elevated">#2C2C2E</color>
+    <color name="separator">#38383A</color>
+    <color name="label_primary">#FFFFFF</color>
+    <color name="label_secondary">#99EBEBF5</color>
+    <color name="label_tertiary">#4DEBEBF5</color>
+    <color name="accent_blue">#0A84FF</color>
+    <color name="accent_blue_fill">#0974DF</color>
+    <color name="status_green">#30D158</color>
+    <color name="status_amber">#FF9F0A</color>
+    <color name="destructive_red">#FF453A</color>
+    <color name="destructive_fill">#D83B31</color>
+</resources>
