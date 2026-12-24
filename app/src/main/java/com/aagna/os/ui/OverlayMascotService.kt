@@ -144,6 +144,14 @@ class OverlayMascotService : Service() {
             onSessionEnd = { dur, lat ->
                 costTracker.recordStt(dur, lat)
                 refreshTelemetry()
+            },
+            onError = { err ->
+                scope.launch {
+                    isListening = false
+                    audioEngine.stopRecording()
+                    duplex.setState(DuplexState.IDLE)
+                    captionView?.text = err
+                }
             }
         )
         agentLoop = AgentLoopEngine(
