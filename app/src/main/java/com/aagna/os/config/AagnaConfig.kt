@@ -49,6 +49,36 @@ object VerifiedSpeakers {
 
     fun expressiveSpeakerFor(langCode: String): String =
         EXPRESSIVE_SAFE_BY_LANG[langCode] ?: EXPRESSIVE_SAFE_BY_LANG.getValue("en-IN")
+
+    /** Auto-detect language from Unicode script or saaras:v4 language_code so replies match user language. */
+    fun resolveDetectedLang(text: String, saarasLang: String, fallback: String): String {
+        val clean = saarasLang.trim()
+        if (clean in DEFAULT_BY_LANG.keys) return clean
+        var te = 0; var hi = 0; var ta = 0; var latin = 0
+        for (ch in text) {
+            when (ch.code) {
+                in 0x0C00..0x0C7F -> te++
+                in 0x0900..0x097F -> hi++
+                in 0x0B80..0x0BFF -> ta++
+                in 'a'.code..'z'.code, in 'A'.code..'Z'.code -> latin++
+            }
+        }
+        val maxIndic = maxOf(te, hi, ta)
+        return when {
+            maxIndic > 0 && te == maxIndic -> "te-IN"
+            maxIndic > 0 && hi == maxIndic -> "hi-IN"
+            maxIndic > 0 && ta == maxIndic -> "ta-IN"
+            latin > 0 -> {
+                val low = text.lowercase()
+                when {
+                    listOf("chey", "avunu", "vaddu", "aapu", "amma", "naaku", "undi", "pettu", "kavali").any { it in low } -> "te-IN"
+                    listOf("karo", "bhej", "haan", "nahi", "ruko", "mujhe", "chahiye", "kholo", "mangao").any { it in low } -> "hi-IN"
+                    else -> "en-IN"
+                }
+            }
+            else -> fallback
+        }
+    }
 }
 
 class AagnaConfig(context: Context) {

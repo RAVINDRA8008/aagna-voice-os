@@ -1,0 +1,86 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Outer translucent voice wave ring -->
+    <path
+        android:pathData="M54,54m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0"
+        android:fillColor="#00000000"
+        android:strokeWidth="1.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="23"
+                android:startY="23"
+                android:endX="85"
+                android:endY="85"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#CC0A84FF" />
+                <item android:offset="0.5" android:color="#AA64D2FF" />
+                <item android:offset="1.0" android:color="#AAFF9F0A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Sleek pearlescent squircle shell -->
+    <path
+        android:pathData="M34,37 C34,29 42,26 54,26 C66,26 74,29 74,37 L74,71 C74,79 66,82 54,82 C42,82 34,79 34,71 Z"
+        android:fillAlpha="0">
+    </path>
+    <path
+        android:pathData="M32,44 C32,33 41,28 54,28 C67,28 76,33 76,44 L76,64 C76,75 67,80 54,80 C41,80 32,75 32,64 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="36"
+                android:startY="28"
+                android:endX="72"
+                android:endY="80"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FFFFFF" />
+                <item android:offset="0.65" android:color="#E5E5EA" />
+                <item android:offset="1.0" android:color="#C7C7CC" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Dark sapphire visor -->
+    <path
+        android:pathData="M38,47 C38,41 43,39 54,39 C65,39 70,41 70,47 L70,59 C70,65 65,67 54,67 C43,67 38,65 38,59 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="38"
+                android:startY="39"
+                android:endX="70"
+                android:endY="67"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#1C2230" />
+                <item android:offset="1.0" android:color="#0A0D14" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous expressive eyes -->
+    <path
+        android:pathData="M46,53m-3.6,0a3.6,4.4 0,1 1,7.2 0a3.6,4.4 0,1 1,-7.2 0"
+        android:fillColor="#64D2FF" />
+    <path
+        android:pathData="M62,53m-3.6,0a3.6,4.4 0,1 1,7.2 0a3.6,4.4 0,1 1,-7.2 0"
+        android:fillColor="#64D2FF" />
+
+    <!-- Specular eye highlights -->
+    <path
+        android:pathData="M45,51.2m-1.1,0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0"
+        android:fillColor="#FFFFFF" />
+    <path
+        android:pathData="M61,51.2m-1.1,0a1.1,1.1 0,1 1,2.2 0a1.1,1.1 0,1 1,-2.2 0"
+        android:fillColor="#FFFFFF" />
+
+    <!-- Tiny warm voice smile bar -->
+    <path
+        android:pathData="M50.5,60.5 L57.5,60.5"
+        android:strokeWidth="2.1"
+        android:strokeLineCap="round"
+        android:strokeColor="#FFFFFF" />
+</vector>

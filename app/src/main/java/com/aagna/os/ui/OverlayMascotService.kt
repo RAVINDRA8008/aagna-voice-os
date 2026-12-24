@@ -80,11 +80,14 @@ class OverlayMascotService : Service() {
     private var safetyTitleView: TextView? = null
     private var isExpanded = false
     private var isListening = false
+    @Volatile private var activeLang: String = "te-IN"
+    private val langBtns = mutableMapOf<String, Button>()
 
     override fun onCreate() {
         super.onCreate()
         startForegroundNotification()
         config = AagnaConfig(this)
+        activeLang = config.defaultLang
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
 
         duplex = DuplexVoiceManager(
@@ -106,13 +109,15 @@ class OverlayMascotService : Service() {
             },
             onTranscript = { text, isFinal, lang ->
                 scope.launch {
+                    val detected = com.aagna.os.config.VerifiedSpeakers.resolveDetectedLang(text, lang, activeLang)
+                    activeLang = detected
+                    refreshLangPills()
                     captionView?.text = text
                     if (isFinal) {
-                        val effectiveLang = if (lang != "auto") lang else config.defaultLang
                         if (agentLoop.pendingHold != null) {
-                            handleVoiceConfirmation(text, effectiveLang)
+                            handleVoiceConfirmation(text, detected)
                         } else {
-                            startGoal(text, effectiveLang)
+                            startGoal(text, detected)
                         }
                     }
                 }
@@ -276,42 +281,32 @@ class OverlayMascotService : Service() {
         }
         drawer.addView(captionView)
 
-        // Language pills (te-IN | hi-IN | ta-IN | en-IN)
+        // Language pills (auto-updated when you speak in any language)
         val langRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, 0, 0, dp(8))
         }
-        val langBtns = mutableMapOf<String, Button>()
         listOf("te-IN" to "TE", "hi-IN" to "HI", "ta-IN" to "TA", "en-IN" to "EN").forEach { (code, shortLbl) ->
             val b = Button(this).apply {
                 text = shortLbl
+                isAllCaps = false
                 textSize = 11f
+                stateListAnimator = null
                 minHeight = dp(34)
                 minimumHeight = dp(34)
                 setPadding(dp(4), 0, dp(4), 0)
                 layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) }
                 setOnClickListener {
+                    activeLang = code
                     config.defaultLang = code
-                    langBtns.forEach { (k, btn) ->
-                        val active = k == code
-                        btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
-                        btn.background = GradientDrawable().apply {
-                            cornerRadius = dp(10).toFloat()
-                            setColor(Color.parseColor(if (active) "#0974DF" else "#2C2C2E"))
-                        }
-                    }
-                    captionView?.text = "Language: $code (${config.resolveSpeaker(code)})"
+                    refreshLangPills()
+                    captionView?.text = "Auto language: $code (${config.resolveSpeaker(code)})"
                 }
-            }
-            val active = config.defaultLang == code
-            b.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
-            b.background = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
-                setColor(Color.parseColor(if (active) "#0974DF" else "#2C2C2E"))
             }
             langBtns[code] = b
             langRow.addView(b)
         }
+        refreshLangPills()
         drawer.addView(langRow)
 
         // Text command fallback row
@@ -348,10 +343,13 @@ class OverlayMascotService : Service() {
                 if (txt.isNotEmpty()) {
                     cmdInput.setText("")
                     setOverlayFocusable(false)
+                    val detected = com.aagna.os.config.VerifiedSpeakers.resolveDetectedLang(txt, "auto", activeLang)
+                    activeLang = detected
+                    refreshLangPills()
                     if (agentLoop.pendingHold != null) {
-                        handleVoiceConfirmation(txt, config.defaultLang)
+                        handleVoiceConfirmation(txt, detected)
                     } else {
-                        startGoal(txt, config.defaultLang)
+                        startGoal(txt, detected)
                     }
                 }
             }
@@ -624,14 +622,26 @@ class OverlayMascotService : Service() {
         expandDrawer()
     }
 
+    private fun refreshLangPills() {
+        langBtns.forEach { (k, btn) ->
+            val active = k == activeLang
+            btn.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor(if (active) "#0A84FF" else "#2C2C2E"))
+            }
+        }
+    }
+
     private suspend fun speakText(text: String, expressive: Boolean) {
         val tid = duplex.currentTurnId()
+        val lang = activeLang
         duplex.setState(DuplexState.SPEAKING)
         if (expressive) {
             expressiveTts.synthesizeAsync(
                 config = config,
                 text = text,
-                langCode = config.defaultLang,
+                langCode = lang,
                 turnId = tid,
                 isCurrentTurn = duplex::isCurrentTurn,
                 onAudioChunk = { audioEngine.writePcm16(it) },
@@ -641,8 +651,8 @@ class OverlayMascotService : Service() {
             val ttfa = tts.synthesizeStream(
                 apiKey = config.sarvamApiKey,
                 text = text,
-                langCode = config.defaultLang,
-                speaker = config.resolveSpeaker(),
+                langCode = lang,
+                speaker = config.resolveSpeaker(lang),
                 turnId = tid,
                 isCurrentTurn = duplex::isCurrentTurn,
                 onAudioChunk = { audioEngine.writePcm16(it) },
