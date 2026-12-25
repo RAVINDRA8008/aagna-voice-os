@@ -103,6 +103,10 @@ object UiTreePruner {
     private val RE_AADHAAR = Regex("\\b\\d{4}[\\s-]?\\d{4}[\\s-]?\\d{4}\\b")
     private val RE_PAN = Regex("\\b[A-Z]{5}\\d{4}[A-Z]\\b")
     private val RE_UPI = Regex("(?i)\\b[a-zA-Z0-9._-]{2,}@(ybl|okaxis|oksbi|okicici|okhdfcbank|paytm|ibl|axl|upi)\\b")
+    private val RE_AD_NOISE = Regex(
+        "(?i)(?:\\bsponsored\\b|\\bpromoted\\b|\\bvisit advertiser\\b|\\bvisit site\\b|\\badvertisement\\b|\\bad\\s*[·•])"
+    )
+
     private val RE_HANDOFF = Regex(
         "(?i)\\b(enter\\s+upi\\s*pin|upi\\s*pin|enter\\s+pin|enter\\s+mpin|mpin|verify\\s+you\\s+are\\s+human|enter\\s+otp|verify\\s+otp|one[ -]?time\\s+password|i\\s+am\\s+not\\s+a\\s+robot)\\b"
     )
@@ -293,6 +297,11 @@ object UiTreePruner {
                 }
             } else if (w < TINY_ICON_PX && h < TINY_ICON_PX) {
                 score -= 2
+            }
+
+            // Drop/bury Sponsored & Ad cards so the planner taps real organic results instead
+            if (combinedRaw.isNotEmpty() && RE_AD_NOISE.containsMatchIn(combinedRaw)) {
+                score -= 100
             }
 
             val cand = Candidate(score, node, combinedRaw)

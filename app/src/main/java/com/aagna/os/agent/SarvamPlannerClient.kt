@@ -344,6 +344,9 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
                - You MAY browse, search, filter, select variants/seats, and ADD TO CART or reach Checkout autonomously.
                - STOP and let Safety Gate confirm before final `Place Order`, `Pay`, `Book Ride`, `Confirm Booking`, `Call Now`, `Send`, or `Delete`.
             6. NEVER press `back` on an app's main home screen (it exits to Android Home).
+            7. NEVER TAP ADS OR SPONSORED RESULTS:
+               - In YouTube, Google, Swiggy, Zomato, Amazon, or Flipkart, ALWAYS ignore any card containing `Sponsored`, `Ad`, `Promoted`, `Visit advertiser`, `Visit site`, `Shop now`, or `Install`.
+               - For YouTube ("open YT, search X, play a song"), submit the search first, then ALWAYS tap the FIRST real NON-AD organic video/song result matching the user's query (e.g. "OM"). Verify the video player is open before calling `done`.
         """.trimIndent()
 
         val memoryBlock = if (workingMemory.isEmpty()) "none"

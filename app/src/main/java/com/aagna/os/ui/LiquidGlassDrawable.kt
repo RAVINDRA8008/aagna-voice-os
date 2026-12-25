@@ -48,20 +48,15 @@ object LiquidGlassTokens {
     const val STATUS_WARN = 0xFFFBD38D.toInt()
     const val STATUS_DANGER = 0xFFF28B72.toInt()
 
-    fun isCrossWindowBlurAvailable(wm: WindowManager): Boolean {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wm.isCrossWindowBlurEnabled
-    }
+    fun isCrossWindowBlurAvailable(wm: WindowManager): Boolean = false
 
     fun applyCrossWindowBlur(
         wm: WindowManager,
         lp: WindowManager.LayoutParams,
         blurRadiusPx: Int
     ): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && wm.isCrossWindowBlurEnabled && blurRadiusPx > 0) {
-            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            lp.blurBehindRadius = blurRadiusPx
-            return true
-        }
+        // Never apply FLAG_BLUR_BEHIND on overlay windows: it blurs the ENTIRE phone display
+        // behind the pill/drawer on Android 12-15 OEMs, making the phone unreadable.
         lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             lp.blurBehindRadius = 0
