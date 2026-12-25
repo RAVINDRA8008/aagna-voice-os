@@ -1,92 +1,37 @@
-# Aagna Voice OS
+# Aagna Voice OS v4.0 (Beast Mode) — Standalone Android APK
 
-> **A 100% standalone, single-APK, multilingual voice-controlled Android agent powered by Sarvam AI.**
-> Built for the **Sarvam AI Year-End Hackathon (Open Initiative)**.
+A 100% standalone, non-root Android Kotlin Voice OS Agent (`minSdk 26`, `targetSdk 35`) powered by **Sarvam AI** (`saaras:v4`, `bulbul:v4-flash`, `sarvam-105b`, `deepseekv4.1-flash-1214` / `glm5.3-flash` vision fallback, and Prism Safety Gate). No laptop, no USB/ADB, and no external server required at runtime.
 
-No laptop. No Python backend. No USB tether. Everything runs **natively inside one Android APK** (`aagna-voice-os-debug.apk`).
+## What's New in v4.0 ("Beast Mode")
 
----
+1. **Sub-15ms Local Fast-Router + Hardware Controls (`LocalFastRouter.kt`, `DeviceControlTools.kt`)**
+   - Instant zero-LLM, ₹0.00 execution for flashlight/torch, volume up/down/set/mute, vibrate/silent/normal ringer, media play/pause/next/previous, lock screen, screenshot, notification & quick-settings shades, timers, alarms, YouTube play, dialer, and app launches.
+   - Multi-step commands (`and then`, `compare`, `add to cart`, `summarize`) bypass straight to `sarvam-105b`.
+2. **On-Demand Vision Fallback & Visual Grounding (`VisionGroundingEngine.kt`)**
+   - Automatically triggers on API 30+ (`AccessibilityService.takeScreenshot`) ONLY when an app's Accessibility tree has `< 5` useful nodes or gets stuck (WebViews, Flutter, Canvas, custom widgets).
+   - Enforces Android's 333ms screenshot rate limit, safely closes `HardwareBuffer`, detects `FLAG_SECURE` black frames, grounds via `deepseekv4.1-flash-1214` (`reasoning_effort: "none"`) with `glm5.3-flash` escalation, and verifies visual change with 64-bit `dHash`.
+3. **Proactive OS Triggers & Notification Intelligence (`AagnaQuickTileService.kt`, `AagnaNotificationListener.kt`, `CallStateAutoPill.kt`)**
+   - **Quick Settings Tile**: 1-tap wake from anywhere (Android 14/15 `PendingIntent` compliant).
+   - **Notification Digest & Direct Background Reply**: reads unread WhatsApp/SMS/Gmail/Swiggy/Zomato alerts (filtering out OTPs and bank alerts locally) and replies directly via `RemoteInput` without opening WhatsApp (behind Safety Gate confirmation).
+   - **Smart Call-State Auto-Pill**: detects active calls (`TelephonyCallback` API 31+ / legacy fallback) and pops a 1-tap **"Record Call (Speaker)"** overlay pill that enables speakerphone, records 16 kHz WAV, and auto-summarizes with Sarvam AI.
+4. **Personal Context Vault, Multi-Step Routines & Smart Clipboard (`PersonalOsLayer.kt`)**
+   - **Personal Context Vault**: encrypted on-device store for Home/Office addresses, contact nicknames, usual food, and preferred cab injected compactly into every planner call.
+   - **1-Tap Voice Routines**: `Morning Brief`, `Driving Mode`, `Focus Mode`, `Heading Home` with Android 15 `AutomaticZenRule` DND compliance.
+   - **Smart Clipboard Chips**: respects Android 10–15 focus & `EXTRA_IS_SENSITIVE` rules to surface 1-tap Liquid Glass chips (`Summarize link`, `Call +91 ...`, `Navigate address`, `Explain / Translate`).
 
-## Key Capabilities
+## Build the APK in 1 Command
 
-- **Multilingual Duplex Voice (`te-IN`, `hi-IN`, `ta-IN`, `en-IN`, Hinglish):** Code-mixed speech recognition via `saaras:v4` Realtime WebSocket (`100 ms` `linear16` `16 kHz` PCM chunks with hardware Acoustic Echo Cancellation) and `<250 ms` TTFA streaming speech via `bulbul:v4-flash`.
-- **Sub-100 ms Barge-In:** Monotonic `turn_id` protocol pauses and flushes `AudioTrack` (`<20 ms`), cancels the companion coroutine, closes the active TTS WebSocket to stop billing, and enforces a global `>= 300 ms` WebSocket open stagger Mutex.
-- **In-Process Android Accessibility Control:** Direct `AccessibilityService` execution (`<20 ms` UI reads, deterministic app launches, Unicode `ACTION_SET_TEXT` typing for Telugu/Hindi/Tamil/English, smooth gesture scrolling, back/home, and tree stability polling).
-- **Fast `<5 ms` UI-Tree Pruner & PII Redactor:** Single-pass DFS pruning to max `45` scored nodes (`<= 4,200` chars) with automatic redaction for passwords, PIN/OTP, Aadhaar, PAN, cards, and UPI IDs plus canonical `screen_hash` (bottom-sheet-scoped for ride-hailing apps).
-- **Dual-Track Brain & `sarvam-prism` Safety Gate:**
-  - `sarvam-105b` strict 9-tool JSON planner (`reasoning_effort="low"`, `max_tokens=1024`).
-  - `sarvam-105b-conversations` parallel cute companion voice track with a `350 ms` speak-gate.
-  - `sarvam-prism` `/v2/systemone` fail-closed safety gate (`0.70` Indic / `0.85` English raw `noul` thresholds, regex pre-gate, immediate human handoff on `auth_credential >= 0.55`, and `screen_hash` re-verification before resuming confirmed actions).
-- **Apple HIG + Liquid Glass Edge-Sidebar Mascot:** Floating right-edge frosted tab (`52dp x 76dp`) that expands into a `288dp` companion drawer with a 60fps custom-drawn vector mascot (`MascotCanvasView`) — zero OS emojis, `>= 44dp` touch targets, tabular numerals for live `ms` and `₹` PAYG telemetry, and auto-tuck during taps.
-
----
-
-## Architecture
-
-```text
-app/src/main/java/com/aagna/os/
-├── config/
-│   ├── AagnaConfig.kt              # EncryptedSharedPreferences for key, language, speaker, optional custom TTS
-│   └── CostTracker.kt              # Live exact PAYG INR ledger & latency telemetry
-├── accessibility/
-│   ├── AagnaAccessibilityService.kt # In-process rootInActiveWindow reader, actions, stability poller
-│   ├── UiTreePruner.kt             # Single-pass DFS pruner (max 45 nodes) + PII/OTP redaction + screen_hash
-│   └── WorkflowGuards.kt           # Guardrails for WhatsApp, Swiggy/Blinkit, Uber/Ola
-├── voice/
-│   ├── VoiceAudioEngine.kt         # AudioRecord (16 kHz PCM16 + AEC) + AudioTrack (<20 ms flush)
-│   ├── SaarasSttClient.kt          # saaras:v4 Realtime WS (codemix, keyterms, session.end billing)
-│   ├── BulbulTtsClient.kt          # bulbul:v4-flash WS (query-param model lock + 2.5 s watchdog)
-│   ├── ExpressiveTtsClient.kt      # Optional env/Settings adapter for Sarvam's latest TTS model
-│   └── DuplexVoiceManager.kt       # State machine + turn_id barge-in + >=300 ms WS stagger + 4G backoff
-├── agent/
-│   ├── SarvamPlannerClient.kt      # sarvam-105b strict 9-tool JSON planner
-│   ├── SarvamBuddyClient.kt        # sarvam-105b-conversations parallel companion track
-│   ├── PrismSafetyGate.kt          # sarvam-prism /v2/systemone fail-closed gate + HITL voice confirm
-│   └── AgentLoopEngine.kt          # Max-12-step execution loop + 6-level stuck-loop recovery
-└── ui/
-    ├── MainActivity.kt             # One-screen HIG setup (API key, Accessibility, Overlay, Mic, Battery)
-    ├── OverlayMascotService.kt     # Liquid Glass floating edge tab & expandable companion drawer
-    └── MascotCanvasView.kt         # 60fps vector mascot expressions (zero OS emojis)
+```powershell
+# Unzip aagna-voice-os-v4.zip, open PowerShell inside the folder:
+.\gradlew.bat testDebugUnitTest assembleDebug
 ```
 
----
+Output APK: `app\build\outputs\apk\debug\app-debug.apk`. Install via USB (`adb install -r app\build\outputs\apk\debug\app-debug.apk`) or copy to your phone.
 
-## Setup on Your Android Phone
+You can also push this repo to GitHub — `.github/workflows/build-apk.yml` automatically runs unit tests and uploads a downloadable `app-debug.apk` artifact on every push.
 
-1. Install `aagna-voice-os-debug.apk` on your Android 8.0+ (`minSdk 26`) device.
-2. Open **Aagna Voice OS** and enter your `SARVAM_API_KEY` (stored locally in `EncryptedSharedPreferences`, never hardcoded or transmitted anywhere except `api.sarvam.ai`).
-3. Optional: configure **Sarvam's latest TTS model** in Settings strictly for async task-complete sign-offs and `"Read screen aloud"` mode. Leave empty to use `bulbul:v4-flash`.
-4. Enable:
-   - **Accessibility Service** → *Aagna Voice OS Control*
-   - **Display over other apps** (*Floating Mascot Overlay*)
-   - **Microphone** permission
-   - **Disable Battery Optimization** (recommended on MIUI/HyperOS, Realme, Samsung)
-5. Tap **Launch Floating Mascot**. The cute right-edge tab will appear over WhatsApp, Swiggy, Blinkit, Uber, Ola, and Home.
+## Setup on Phone
 
----
-
-## Safety Guarantees
-
-- **Zero Unconfirmed Irreversible Actions:** Every Send, Pay, Place Order, Confirm Ride, Delete, or Credential tap triggers **`SAFETY GATE: HOLD`** with grounded target/amount readback and both voice confirmation and manual Cancel/Confirm controls.
-- **Immediate Human Handoff:** `FLAG_SECURE` screens, UPI PIN, MPIN, OTP, CAPTCHA, and biometric prompts hand off to the user immediately with zero automation attempts.
-- **Fail-Closed:** Any `sarvam-prism` timeout or HTTP error fails closed to `HARD_PAUSE`.
-
----
-
-## Build & Test
-
-### Local Gradle
-```bash
-gradle testDebugUnitTest assembleDebug --no-daemon
-```
-Output APK: `app/build/outputs/apk/debug/app-debug.apk`
-
-### GitHub Actions CI
-Every push to `main` / `master` runs unit tests, builds the debug APK, and uploads **`aagna-voice-os-debug.apk`** as a workflow artifact via [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml).
-
----
-
-## Security & Privacy
-
-- API keys are never committed to source control or git history.
-- Sensitive on-screen content (passwords, OTPs, Aadhaar, PAN, card numbers, UPI IDs) is redacted locally before leaving the device.
+1. Open **Aagna OS**, expand **Sarvam AI Credentials**, paste your `SARVAM_API_KEY` (and optional custom model ID for Sarvam's latest TTS model), and tap **Save Locally**.
+2. Enable **Accessibility & Vision**, **Floating Overlay**, **Notification Access**, **Do Not Disturb Policy**, **Microphone**, **Contacts**, **Phone & Call State**, and **Battery Saver Exempt**.
+3. Pull down Quick Settings and add the **Aagna OS** tile for 1-tap wake from anywhere.

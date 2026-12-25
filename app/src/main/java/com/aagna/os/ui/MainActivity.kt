@@ -1,6 +1,10 @@
 package com.aagna.os.ui
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -17,6 +21,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -26,7 +31,11 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.aagna.os.accessibility.AagnaAccessibilityService
+import com.aagna.os.accessibility.SummaryEntry
+import com.aagna.os.accessibility.SummaryHistoryStore
 import com.aagna.os.config.AagnaConfig
+import com.aagna.os.os.AagnaNotificationListener
+import com.aagna.os.os.UserVaultStore
 import com.aagna.os.voice.BulbulTtsClient
 import com.aagna.os.voice.DuplexState
 import com.aagna.os.voice.VoiceAudioEngine
@@ -34,30 +43,50 @@ import com.aagna.os.voice.WsOpenStagger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Apple HIG dark-mode flagship setup & launch screen:
- * - Animated Mascot hero header + live Sarvam connection status pill
- * - Zero manual key pasting when built with local.properties
- * - One-tap Live Voice Test (plays real Sarvam speech instantly)
- * - Inset grouped permission rows with crisp dot indicators & hairline dividers
- * - Segmented language selector + collapsible advanced credentials card
+ * Aagna Voice OS v4.0 ("Beast Mode") — Universal Mobile OS Hub (Apple HIG + Liquid Glass):
+ * - Hero Orb + "Activate Aagna OS" CTA + instant "Test Aagna Voice"
+ * - 1-Tap Beast Mode Voice Routines (Morning Brief, Driving Mode, Focus Mode, Heading Home)
+ * - Encrypted Personal Context Vault (Home/Office/Usual Food/Cab/Contact Nicknames)
+ * - Live Recordings & Summaries Feed (Copy | Share | Speak Aloud)
+ * - 6 Universal 1-Tap Capability Prompts
+ * - 8 Device Access Permissions (Accessibility, Overlay, Notifications, DND, Mic, Contacts, Call, Battery)
+ * - Collapsible NDA-safe Sarvam AI credentials drawer
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var config: AagnaConfig
+    private lateinit var historyStore: SummaryHistoryStore
+    private lateinit var vaultStore: UserVaultStore
     private lateinit var heroMascot: MascotCanvasView
     private lateinit var connBadge: TextView
+    private lateinit var historyContainer: LinearLayout
     private lateinit var rowA11yDot: View
     private lateinit var rowA11yState: TextView
     private lateinit var rowOvDot: View
     private lateinit var rowOvState: TextView
+    private lateinit var rowNotifDot: View
+    private lateinit var rowNotifState: TextView
+    private lateinit var rowDndDot: View
+    private lateinit var rowDndState: TextView
     private lateinit var rowMicDot: View
     private lateinit var rowMicState: TextView
+    private lateinit var rowContactsDot: View
+    private lateinit var rowContactsState: TextView
+    private lateinit var rowCallDot: View
+    private lateinit var rowCallState: TextView
+    private lateinit var rowBatDot: View
+    private lateinit var rowBatState: TextView
     private lateinit var launchBtn: Button
     private lateinit var testVoiceBtn: Button
+    private lateinit var vaultBody: LinearLayout
     private lateinit var credsBody: LinearLayout
+    private lateinit var credsChevron: TextView
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -69,14 +98,19 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = AagnaConfig(this)
+        historyStore = SummaryHistoryStore(this)
+        vaultStore = UserVaultStore(this)
+
+        window.statusBarColor = LiquidGlassTokens.SURFACE_BG
+        window.navigationBarColor = LiquidGlassTokens.SURFACE_BG
 
         val scroll = ScrollView(this).apply {
-            setBackgroundColor(Color.BLACK)
+            setBackgroundColor(LiquidGlassTokens.SURFACE_BG)
             isVerticalScrollBarEnabled = false
         }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(44), dp(20), dp(40))
+            setPadding(dp(20), dp(42), dp(20), dp(40))
         }
         scroll.addView(root)
 
@@ -84,27 +118,27 @@ class MainActivity : AppCompatActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(8), 0, dp(22))
+            setPadding(0, dp(6), 0, dp(22))
         }
         heroMascot = MascotCanvasView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
+            layoutParams = LinearLayout.LayoutParams(dp(106), dp(106))
         }
         hero.addView(heroMascot)
 
         val title = TextView(this).apply {
-            text = "Aagna"
-            setTextColor(Color.WHITE)
+            text = "Aagna OS"
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 34f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = -0.025f
-            setPadding(0, dp(8), 0, dp(2))
+            setPadding(0, dp(6), 0, dp(2))
         }
         hero.addView(title)
 
         val subtitle = TextView(this).apply {
-            text = "Voice-controlled Android powered by Sarvam AI"
-            setTextColor(Color.parseColor("#99EBEBF5"))
-            textSize = 15f
+            text = "v4.0 Beast Mode · Vision, Fast-Router, Direct Reply & Routines"
+            setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
+            textSize = 13.5f
             gravity = Gravity.CENTER
         }
         hero.addView(subtitle)
@@ -121,98 +155,265 @@ class MainActivity : AppCompatActivity() {
         hero.addView(connBadge)
         root.addView(hero)
 
-        // Primary CTA + Live Voice Test side-by-side
+        // Primary CTA: Activate Aagna OS
         launchBtn = Button(this).apply {
-            text = "Launch Floating Mascot"
+            text = "Activate Aagna OS"
             isAllCaps = false
             setTextColor(Color.WHITE)
             textSize = 16f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            background = pillDrawable("#0A84FF", 16)
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(LiquidGlassTokens.ACCENT_CORE, LiquidGlassTokens.ACCENT_INDIGO)
+            ).apply { cornerRadius = dp(18).toFloat() }
             stateListAnimator = null
-            minHeight = dp(52)
+            minHeight = dp(54)
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(54)
             ).apply { bottomMargin = dp(10) }
-            setOnClickListener { launchMascot() }
+            setOnClickListener { launchMascot(null) }
         }
         root.addView(launchBtn)
 
         testVoiceBtn = Button(this).apply {
             text = "Test Aagna Voice"
             isAllCaps = false
-            setTextColor(Color.parseColor("#0A84FF"))
+            setTextColor(LiquidGlassTokens.ACCENT_CORE)
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            background = borderedCardDrawable("#1C1C1E", "#38383A", 14)
+            background = glassCardDrawable(16)
             stateListAnimator = null
             minHeight = dp(46)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(46)
-            ).apply { bottomMargin = dp(22) }
+            ).apply { bottomMargin = dp(20) }
             setOnClickListener { playVoiceGreeting() }
         }
         root.addView(testVoiceBtn)
 
-        // Auto-language intelligence banner (no manual TE/HI/TA/EN buttons)
-        val autoCard = insetGroupCard()
-        val autoTitle = TextView(this).apply {
-            text = "Automatic Language Match"
-            setTextColor(Color.WHITE)
+        // Section: 1-Tap Beast Mode Routines
+        root.addView(groupHeader("1-TAP VOICE ROUTINES"))
+        val routineScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(20) }
+        }
+        val routineRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf(
+            "Morning Brief" to "Morning brief",
+            "Driving Mode" to "Driving mode",
+            "Focus Mode" to "Focus mode",
+            "Heading Home" to "Heading home"
+        ).forEach { (label, trigger) ->
+            routineRow.addView(Button(this).apply {
+                text = label
+                isAllCaps = false
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                stateListAnimator = null
+                setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+                setPadding(dp(16), 0, dp(16), 0)
+                background = glassCardDrawable(99)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener { launchMascot(trigger) }
+            })
+        }
+        routineScroll.addView(routineRow)
+        root.addView(routineScroll)
+
+        // Section: Personal Context Vault (Encrypted On-Device Shortcuts)
+        root.addView(groupHeader("PERSONAL CONTEXT VAULT"))
+        val vaultCard = insetGroupCard()
+        val vaultToggle = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(4), dp(2), dp(4))
+            setOnClickListener {
+                vaultBody.visibility = if (vaultBody.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }
+        vaultToggle.addView(TextView(this).apply {
+            text = "Home, Office, Usual Food & Cab"
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        }
-        val autoDesc = TextView(this).apply {
-            text = "Just speak naturally in Telugu, Hindi, Tamil, English, or Hinglish. Aagna automatically detects your voice and replies in the exact same language."
-            setTextColor(Color.parseColor("#99EBEBF5"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        vaultToggle.addView(TextView(this).apply {
+            text = "Edit  ›"
+            setTextColor(LiquidGlassTokens.ACCENT_CORE)
             textSize = 13f
-            setPadding(0, dp(4), 0, 0)
-        }
-        autoCard.addView(autoTitle)
-        autoCard.addView(autoDesc)
-        root.addView(autoCard)
+        })
+        vaultCard.addView(vaultToggle)
 
-        // Section: Permissions (Apple Inset Grouped Rows)
+        val snap = vaultStore.getSnapshot()
+        vaultBody = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(12), 0, 0)
+        }
+        val homeInput = vaultField("Home Address (e.g. Jubilee Hills, Hyderabad)", snap.places["home"]?.address.orEmpty())
+        val officeInput = vaultField("Office Address", snap.places["office"]?.address.orEmpty())
+        val foodInput = vaultField("Usual Food / Dietary Pref (e.g. Veg Masala Dosa)", snap.favoriteFood)
+        val cabInput = vaultField("Preferred Cab (Auto / Mini / Sedan / Bike)", snap.preferredCabType)
+        vaultBody.addView(homeInput)
+        vaultBody.addView(officeInput)
+        vaultBody.addView(foodInput)
+        vaultBody.addView(cabInput)
+
+        val saveVaultBtn = Button(this).apply {
+            text = "Save Personal Vault"
+            isAllCaps = false
+            setTextColor(LiquidGlassTokens.STATUS_OK)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            stateListAnimator = null
+            background = pillDrawable("#1E2638", 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                val cur = vaultStore.getSnapshot()
+                val places = cur.places.toMutableMap()
+                homeInput.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
+                    places["home"] = com.aagna.os.os.SavedPlace("home", it)
+                }
+                officeInput.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
+                    places["office"] = com.aagna.os.os.SavedPlace("office", it)
+                }
+                vaultStore.saveSnapshot(
+                    cur.copy(
+                        places = places,
+                        favoriteFood = foodInput.text.toString().trim(),
+                        preferredCabType = cabInput.text.toString().trim()
+                    )
+                )
+                vaultBody.visibility = View.GONE
+                Toast.makeText(this@MainActivity, "Personal Vault saved securely", Toast.LENGTH_SHORT).show()
+            }
+        }
+        vaultBody.addView(saveVaultBtn)
+        vaultCard.addView(vaultBody)
+        root.addView(vaultCard)
+
+        // Section: Recordings, Summaries & Task Logs
+        root.addView(groupHeader("RECORDINGS & SUMMARIES"))
+        historyContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
+        }
+        root.addView(historyContainer)
+
+        // Section: Universal Capabilities Showcase
+        root.addView(groupHeader("UNIVERSAL CAPABILITIES (TAP TO RUN)"))
+        val capCard = insetGroupCard(padV = 8)
+        val capabilities = listOf(
+            Triple("Read Unread Notifications", "Read my unread notifications", "WhatsApp/SMS/Swiggy digest · OTPs filtered locally"),
+            Triple("Shop & Add to Cart", "Open Amazon, search wireless earbuds under 2000, and add the best rated one to cart", "Any commerce app · Vision fallback + Safety Gate"),
+            Triple("Food & Delivery", "Open Swiggy, search chicken biryani, and add top rated one to cart", "Swiggy / Zomato / Blinkit / Zepto"),
+            Triple("Search & Explain", "Search and explain how UPI Lite works in India in simple points", "Live keyless web search + Sarvam summary"),
+            Triple("Maps & Rides", "Find top rated coffee shops near me on Google Maps", "Maps navigation, Uber, Ola, Rapido"),
+            Triple("Record & Summarize", "Start recording meeting notes", "16 kHz WAV + Auto Call Pill -> Sarvam summary")
+        )
+        capabilities.forEachIndexed { idx, (label, prompt, sub) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(4), dp(10), dp(4), dp(10))
+                setOnClickListener { launchMascot(prompt) }
+            }
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(this).apply {
+                text = label
+                setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+                textSize = 14.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            })
+            col.addView(TextView(this).apply {
+                text = sub
+                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+                textSize = 12f
+            })
+            val runTag = TextView(this).apply {
+                text = "Run  ›"
+                setTextColor(LiquidGlassTokens.ACCENT_CORE)
+                textSize = 13f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            }
+            row.addView(col)
+            row.addView(runTag)
+            capCard.addView(row)
+            if (idx < capabilities.lastIndex) capCard.addView(hairline())
+        }
+        root.addView(capCard)
+
+        // Section: Device Access (8 Apple Inset Grouped Rows)
         root.addView(groupHeader("DEVICE ACCESS"))
         val permCard = insetGroupCard(padV = 4)
 
-        val a11yRow = statusRow("Accessibility Control", "Read screen & perform taps") {
+        val a11yRow = statusRow("Accessibility & Vision", "Operate ANY app + API 30+ Vision fallback") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        rowA11yDot = a11yRow.first
-        rowA11yState = a11yRow.second
-        permCard.addView(a11yRow.third)
-        permCard.addView(hairline())
+        rowA11yDot = a11yRow.first; rowA11yState = a11yRow.second
+        permCard.addView(a11yRow.third); permCard.addView(hairline())
 
-        val ovRow = statusRow("Floating Overlay", "Show mascot over other apps") {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
+        val ovRow = statusRow("Floating Overlay", "Liquid Glass orb & Call-Record auto-pill") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        rowOvDot = ovRow.first
-        rowOvState = ovRow.second
-        permCard.addView(ovRow.third)
-        permCard.addView(hairline())
+        rowOvDot = ovRow.first; rowOvState = ovRow.second
+        permCard.addView(ovRow.third); permCard.addView(hairline())
 
-        val micRow = statusRow("Microphone", "16 kHz voice commands & barge-in") {
+        val notifRow = statusRow("Notification Access", "Unread digest & direct WhatsApp background reply") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        rowNotifDot = notifRow.first; rowNotifState = notifRow.second
+        permCard.addView(notifRow.third); permCard.addView(hairline())
+
+        val dndRow = statusRow("Do Not Disturb Policy", "Silent mode & Focus/Driving routines") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        }
+        rowDndDot = dndRow.first; rowDndState = dndRow.second
+        permCard.addView(dndRow.third); permCard.addView(hairline())
+
+        val micRow = statusRow("Microphone", "Voice commands, barge-in & meeting recorder") {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 10)
         }
-        rowMicDot = micRow.first
-        rowMicState = micRow.second
-        permCard.addView(micRow.third)
-        permCard.addView(hairline())
+        rowMicDot = micRow.first; rowMicState = micRow.second
+        permCard.addView(micRow.third); permCard.addView(hairline())
 
-        val batRow = statusRow("Battery Saver Exempt", "Keep Aagna alive on MIUI / OEM") {
+        val contactsRow = statusRow("Contacts", "Resolve names for WhatsApp, SMS & calls") {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.READ_CONTACTS), 11)
+        }
+        rowContactsDot = contactsRow.first; rowContactsState = contactsRow.second
+        permCard.addView(contactsRow.third); permCard.addView(hairline())
+
+        val callRow = statusRow("Phone & Call State", "Direct calls + automatic call-record pill") {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.CALL_PHONE, Manifest.permission.READ_PHONE_STATE),
+                12
+            )
+        }
+        rowCallDot = callRow.first; rowCallState = callRow.second
+        permCard.addView(callRow.third); permCard.addView(hairline())
+
+        val batRow = statusRow("Battery Saver Exempt", "Keep Aagna alive on MIUI / ColorOS / OneUI") {
             requestIgnoreBatteryOptimizations()
         }
-        batRow.first.background = dotDrawable("#0A84FF")
-        batRow.second.text = "Set"
-        batRow.second.setTextColor(Color.parseColor("#0A84FF"))
+        rowBatDot = batRow.first; rowBatState = batRow.second
         permCard.addView(batRow.third)
         root.addView(permCard)
 
-        // Section: Collapsible Advanced Credentials (auto-collapsed when key already loaded!)
-        root.addView(groupHeader("ADVANCED"))
+        // Section: Collapsible NDA-Safe Credentials
+        root.addView(groupHeader("SARVAM AI CREDENTIALS"))
         val credsCard = insetGroupCard()
         val credsToggle = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -223,17 +424,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val credsLabel = TextView(this).apply {
-            text = "API Key & Custom Voice Model"
-            setTextColor(Color.WHITE)
+            text = "API Key & Voice Model"
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val credsChevron = TextView(this).apply {
-            text = if (config.sarvamApiKey.isNotBlank()) "Configured  ›" else "Required  ›"
-            setTextColor(Color.parseColor(if (config.sarvamApiKey.isNotBlank()) "#30D158" else "#FF9F0A"))
-            textSize = 13f
-        }
+        credsChevron = TextView(this).apply { textSize = 13f }
         credsToggle.addView(credsLabel)
         credsToggle.addView(credsChevron)
         credsCard.addView(credsToggle)
@@ -245,12 +442,12 @@ class MainActivity : AppCompatActivity() {
         }
         val keyInput = EditText(this).apply {
             hint = "SARVAM_API_KEY"
-            setHintTextColor(Color.parseColor("#80EBEBF5"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 14f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setText(config.sarvamApiKey)
-            background = pillDrawable("#2C2C2E", 11)
+            background = pillDrawable("#1E2638", 12)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             minHeight = dp(44)
         }
@@ -258,11 +455,11 @@ class MainActivity : AppCompatActivity() {
 
         val exprInput = EditText(this).apply {
             hint = "Optional: Sarvam's latest TTS model"
-            setHintTextColor(Color.parseColor("#80EBEBF5"))
-            setTextColor(Color.WHITE)
+            setHintTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 14f
             setText(config.customExpressiveTtsModel)
-            background = pillDrawable("#2C2C2E", 11)
+            background = pillDrawable("#1E2638", 12)
             setPadding(dp(12), dp(10), dp(12), dp(10))
             minHeight = dp(44)
             layoutParams = LinearLayout.LayoutParams(
@@ -274,10 +471,11 @@ class MainActivity : AppCompatActivity() {
         val saveBtn = Button(this).apply {
             text = "Save Locally"
             isAllCaps = false
-            setTextColor(Color.parseColor("#0A84FF"))
+            setTextColor(LiquidGlassTokens.ACCENT_CORE)
             textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             stateListAnimator = null
-            background = pillDrawable("#2C2C2E", 11)
+            background = pillDrawable("#1E2638", 12)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
             ).apply { topMargin = dp(10) }
@@ -296,9 +494,24 @@ class MainActivity : AppCompatActivity() {
         setContentView(scroll)
     }
 
+    private fun vaultField(hintText: String, initial: String): EditText = EditText(this).apply {
+        hint = hintText
+        setHintTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+        setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+        textSize = 13.5f
+        setText(initial)
+        background = pillDrawable("#1E2638", 12)
+        setPadding(dp(12), dp(10), dp(12), dp(10))
+        minHeight = dp(42)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshStatuses()
+        refreshHistoryFeed()
     }
 
     override fun onDestroy() {
@@ -306,36 +519,162 @@ class MainActivity : AppCompatActivity() {
         previewAudio?.release()
     }
 
+    private fun refreshHistoryFeed() {
+        historyContainer.removeAllViews()
+        val entries = historyStore.list(limit = 6)
+        if (entries.isEmpty()) {
+            val emptyCard = insetGroupCard(padV = 14)
+            emptyCard.addView(TextView(this).apply {
+                text = "Your voice recordings, call/meeting summaries, screen explanations, and completed tasks will appear here."
+                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+                textSize = 13f
+                lineHeight = dp(18)
+            })
+            historyContainer.addView(emptyCard)
+            return
+        }
+        val fmt = SimpleDateFormat("dd MMM · HH:mm", Locale.US)
+        for (e in entries) {
+            historyContainer.addView(buildHistoryCard(e, fmt.format(Date(e.timestampMs))))
+        }
+    }
+
+    private fun buildHistoryCard(entry: SummaryEntry, timeStr: String): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glassCardDrawable(18)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = entry.kind.uppercase(Locale.US)
+            setTextColor(LiquidGlassTokens.ACCENT_CORE)
+            textSize = 10.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            background = pillDrawable("#1E5AC8FA", 99)
+        })
+        header.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        header.addView(TextView(this).apply {
+            text = timeStr
+            setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+            textSize = 11f
+            fontFeatureSettings = "tnum"
+        })
+        card.addView(header)
+
+        card.addView(TextView(this).apply {
+            text = entry.title
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+            textSize = 14.5f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setPadding(0, dp(6), 0, dp(2))
+        })
+        card.addView(TextView(this).apply {
+            text = entry.body.take(260)
+            setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
+            textSize = 12.5f
+            maxLines = 4
+            lineHeight = dp(17)
+        })
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        btnRow.addView(miniActionBtn("Copy") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText(entry.title, entry.body))
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+        })
+        btnRow.addView(miniActionBtn("Share") {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, entry.title)
+                putExtra(Intent.EXTRA_TEXT, entry.body)
+            }
+            startActivity(Intent.createChooser(send, "Share Summary"))
+        })
+        btnRow.addView(miniActionBtn("Speak") {
+            speakPreviewText(entry.spokenSummary.ifBlank { entry.body.take(220) })
+        })
+        card.addView(btnRow)
+        return card
+    }
+
+    private fun miniActionBtn(label: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = label
+        isAllCaps = false
+        textSize = 11.5f
+        stateListAnimator = null
+        setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+        background = pillDrawable("#1EFFFFFF", 99)
+        layoutParams = LinearLayout.LayoutParams(0, dp(32), 1f).apply { marginEnd = dp(6) }
+        setOnClickListener { onClick() }
+    }
+
     private fun refreshStatuses() {
         val hasKey = config.sarvamApiKey.isNotBlank()
         if (hasKey) {
             connBadge.text = "●  Sarvam AI Connected"
-            connBadge.setTextColor(Color.parseColor("#30D158"))
-            connBadge.background = pillDrawable("#1E30D158", 99)
+            connBadge.setTextColor(LiquidGlassTokens.STATUS_OK)
+            connBadge.background = pillDrawable("#1E34D399", 99)
+            credsChevron.text = "Configured  ›"
+            credsChevron.setTextColor(LiquidGlassTokens.STATUS_OK)
         } else {
             connBadge.text = "●  Add API Key Below"
-            connBadge.setTextColor(Color.parseColor("#FF9F0A"))
-            connBadge.background = pillDrawable("#1EFF9F0A", 99)
+            connBadge.setTextColor(LiquidGlassTokens.STATUS_WARN)
+            connBadge.background = pillDrawable("#1EFBBF24", 99)
+            credsChevron.text = "Required  ›"
+            credsChevron.setTextColor(LiquidGlassTokens.STATUS_WARN)
         }
 
-        val a11yOk = AagnaAccessibilityService.isEnabled
-        setRowStatus(rowA11yDot, rowA11yState, a11yOk)
-
-        val ovOk = Settings.canDrawOverlays(this)
-        setRowStatus(rowOvDot, rowOvState, ovOk)
-
-        val micOk = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        setRowStatus(rowMicDot, rowMicState, micOk)
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        setRowStatus(rowA11yDot, rowA11yState, AagnaAccessibilityService.isEnabled)
+        setRowStatus(rowOvDot, rowOvState, Settings.canDrawOverlays(this))
+        setRowStatus(rowNotifDot, rowNotifState, AagnaNotificationListener.isPermissionGranted(this))
+        setRowStatus(rowDndDot, rowDndState, nm.isNotificationPolicyAccessGranted)
+        setRowStatus(
+            rowMicDot, rowMicState,
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+        setRowStatus(
+            rowContactsDot, rowContactsState,
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+        )
+        setRowStatus(
+            rowCallDot, rowCallState,
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED
+        )
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        setRowStatus(rowBatDot, rowBatState, pm.isIgnoringBatteryOptimizations(packageName))
     }
 
     private fun setRowStatus(dot: View, label: TextView, ok: Boolean) {
-        dot.background = dotDrawable(if (ok) "#30D158" else "#FF9F0A")
+        dot.background = dotDrawable(if (ok) LiquidGlassTokens.STATUS_OK else LiquidGlassTokens.STATUS_WARN)
         label.text = if (ok) "Active" else "Enable"
-        label.setTextColor(Color.parseColor(if (ok) "#30D158" else "#0A84FF"))
+        label.setTextColor(if (ok) LiquidGlassTokens.STATUS_OK else LiquidGlassTokens.ACCENT_CORE)
     }
 
     private fun playVoiceGreeting() {
+        val lang = config.defaultLang
+        val greeting = when (lang) {
+            "te-IN" -> "నమస్కారం! నేను ఆజ్ఞ. మీ ఫోన్‌లో ఏ సహాయం కావాలి?"
+            "hi-IN" -> "नमस्ते! मैं आज्ञा हूँ। आज आपके फ़ोन पर क्या करूँ?"
+            "ta-IN" -> "வணக்கம்! நான் ஆக்ஞா. உங்கள் போனில் என்ன உதவி வேண்டும்?"
+            else -> "Hey! I am Aagna OS v4, ready to operate your entire phone."
+        }
+        speakPreviewText(greeting)
+    }
+
+    private fun speakPreviewText(text: String) {
         val key = config.sarvamApiKey
         if (key.isBlank()) {
             credsBody.visibility = View.VISIBLE
@@ -343,22 +682,16 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val lang = config.defaultLang
-        val greeting = when (lang) {
-            "te-IN" -> "నమస్కారం! నేను ఆజ్ఞ. మీ ఫోన్‌లో ఏ సహాయం కావాలి?"
-            "hi-IN" -> "नमस्ते! मैं आज्ञा हूँ। आज आपके फ़ोन पर क्या करूँ?"
-            "ta-IN" -> "வணக்கம்! நான் ஆக்ஞா. உங்கள் போனில் என்ன உதவி வேண்டும்?"
-            else -> "Hey! I am Aagna, ready to control your phone by voice."
-        }
         heroMascot.state = DuplexState.SPEAKING
         testVoiceBtn.text = "Speaking..."
         testVoiceBtn.isEnabled = false
 
-        val audio = previewAudio ?: VoiceAudioEngine({}).also { previewAudio = it }
+        val audio = previewAudio ?: VoiceAudioEngine({}, context = this).also { previewAudio = it }
         val tts = BulbulTtsClient(httpClient, wsStagger)
         lifecycleScope.launch(Dispatchers.IO) {
             val ttfa = tts.synthesizeStream(
                 apiKey = key,
-                text = greeting,
+                text = text,
                 langCode = lang,
                 speaker = config.resolveSpeaker(lang),
                 turnId = 1L,
@@ -373,15 +706,17 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun launchMascot() {
+    private fun launchMascot(quickGoal: String?) {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Enable Floating Overlay first", Toast.LENGTH_SHORT).show()
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
-        val intent = Intent(this, OverlayMascotService::class.java)
+        val intent = Intent(this, OverlayMascotService::class.java).apply {
+            if (!quickGoal.isNullOrBlank()) {
+                putExtra(OverlayMascotService.EXTRA_RUN_GOAL, quickGoal)
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(intent)
         } else {
@@ -403,15 +738,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateSegmentStyles(btns: Map<String, Button>, activeCode: String) {
-        btns.forEach { (code, b) ->
-            val active = code == activeCode
-            b.setTextColor(Color.parseColor(if (active) "#FFFFFF" else "#99EBEBF5"))
-            b.typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
-            b.background = if (active) pillDrawable("#48484A", 9) else null
-        }
-    }
-
     private fun statusRow(titleText: String, descText: String, onClick: () -> Unit): Triple<View, TextView, LinearLayout> {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -422,7 +748,7 @@ class MainActivity : AppCompatActivity() {
         }
         val dot = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(12) }
-            background = dotDrawable("#FF9F0A")
+            background = dotDrawable(LiquidGlassTokens.STATUS_WARN)
         }
         val textCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -430,13 +756,13 @@ class MainActivity : AppCompatActivity() {
         }
         textCol.addView(TextView(this).apply {
             text = titleText
-            setTextColor(Color.WHITE)
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         textCol.addView(TextView(this).apply {
             text = descText
-            setTextColor(Color.parseColor("#80EBEBF5"))
+            setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
             textSize = 12f
         })
         val badge = TextView(this).apply {
@@ -456,24 +782,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun groupHeader(label: String) = TextView(this).apply {
         text = label
-        setTextColor(Color.parseColor("#80EBEBF5"))
-        textSize = 12f
-        letterSpacing = 0.05f
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+        textSize = 11.5f
+        letterSpacing = 0.06f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         setPadding(dp(6), dp(2), dp(6), dp(7))
     }
 
     private fun insetGroupCard(padV: Int = 14) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = borderedCardDrawable("#1C1C1E", "#2C2C2E", 18)
+        background = glassCardDrawable(20)
         setPadding(dp(14), dp(padV), dp(14), dp(padV))
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
         ).apply { bottomMargin = dp(20) }
     }
 
+    private fun glassCardDrawable(radiusDp: Int) = LiquidGlassDrawable(
+        cornerRadiusPx = dp(radiusDp).toFloat(),
+        fillColor = LiquidGlassTokens.CARD_ELEVATED,
+        tintRimColor = 0x44FFFFFF,
+        strokeWidthPx = dp(1).toFloat().coerceAtLeast(1f),
+        enableNoiseGrain = true
+    )
+
     private fun hairline() = View(this).apply {
-        setBackgroundColor(Color.parseColor("#2C2C2E"))
+        setBackgroundColor(0x1EFFFFFF)
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 1
         ).apply { marginStart = dp(21) }
@@ -485,16 +819,8 @@ class MainActivity : AppCompatActivity() {
         setColor(Color.parseColor(colorHex))
     }
 
-    private fun borderedCardDrawable(fillHex: String, strokeHex: String, radiusDp: Int) =
-        GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dp(radiusDp).toFloat()
-            setColor(Color.parseColor(fillHex))
-            setStroke(1, Color.parseColor(strokeHex))
-        }
-
-    private fun dotDrawable(colorHex: String) = GradientDrawable().apply {
+    private fun dotDrawable(colorInt: Int) = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
-        setColor(Color.parseColor(colorHex))
+        setColor(colorInt)
     }
 }

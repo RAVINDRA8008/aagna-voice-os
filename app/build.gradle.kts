@@ -10,25 +10,25 @@ val localProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val localApiKey = (localProps.getProperty("SARVAM_API_KEY") ?: System.getenv("SARVAM_API_KEY") ?: "")
+val defaultApiKey = (localProps.getProperty("SARVAM_API_KEY") ?: System.getenv("SARVAM_API_KEY") ?: "")
     .replace("\"", "\\\"")
-val localExpressiveModel = (localProps.getProperty("SARVAM_EXPRESSIVE_MODEL") ?: System.getenv("SARVAM_EXPRESSIVE_MODEL") ?: "")
+val defaultExpressiveModel = (localProps.getProperty("SARVAM_EXPRESSIVE_MODEL") ?: System.getenv("SARVAM_EXPRESSIVE_MODEL") ?: "")
     .replace("\"", "\\\"")
 
 android {
     namespace = "com.aagna.os"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.aagna.os"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 2
-        versionName = "1.1.0"
+        targetSdk = 35
+        versionCode = 5
+        versionName = "4.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        buildConfigField("String", "DEFAULT_SARVAM_API_KEY", "\"$localApiKey\"")
-        buildConfigField("String", "DEFAULT_EXPRESSIVE_MODEL", "\"$localExpressiveModel\"")
+        buildConfigField("String", "DEFAULT_SARVAM_API_KEY", "\"$defaultApiKey\"")
+        buildConfigField("String", "DEFAULT_EXPRESSIVE_MODEL", "\"$defaultExpressiveModel\"")
     }
 
     buildFeatures {
@@ -49,25 +49,22 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
     kotlinOptions {
         jvmTarget = "17"
-    }
-
-    testOptions {
-        unitTests.isReturnDefaultValues = true
     }
 }
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
 
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")

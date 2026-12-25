@@ -6,338 +6,390 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
+import android.view.Choreographer
 import android.view.View
 import com.aagna.os.voice.DuplexState
+import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * Cute, plump, expressive 60fps companion mascot (zero OS emojis).
- * Features: squash-and-stretch breathing bob, big glossy eyes with sparkling catchlights,
- * rosy blush cheeks, tiny cute leaf-tuft on top, cheerful curved smile, waving side flippers,
- * concentric listening pulse, sparkling thinking stars, joyful RMS speaking hop,
- * and protective golden shield badge during SAFETY_HOLD / HANDOFF.
+ * 60 fps Apple Liquid Glass Squircle Orb-Buddy ("Aagna"):
+ * - Soft luminous squircle body with cyan -> indigo -> violet gradient + specular dome highlight
+ * - Cute tapered ear-fins that bob gently with breathing physics
+ * - Deep obsidian glass visor with expressive blinking, gaze-tracking glowing eyes
+ * - 3-layer voice aura synced to live mic/TTS RMS
+ * - 3D orbital thinking ring during Sarvam planner reasoning
+ * - Barge-in shockwave ripple & Crimson/Amber Safety Gate shield halo
  */
 class MascotCanvasView @JvmOverloads constructor(
     context: Context,
     attrs: AttributeSet? = null
 ) : View(context, attrs) {
 
-    var state: DuplexState = DuplexState.IDLE
+    @Volatile var state: DuplexState = DuplexState.IDLE
         set(value) {
-            field = value
-            invalidate()
+            if (field != value) {
+                if (value == DuplexState.BARGE_IN) {
+                    shockwavePhase = 0.01f
+                }
+                field = value
+            }
         }
 
-    var rmsLevel: Float = 0f
-        set(value) {
-            field = value.coerceIn(0f, 1f)
-            invalidate()
-        }
+    @Volatile var rmsLevel: Float = 0f
+
+    private var smoothRms = 0f
+    private var phase = 0f
+    private var blinkTimer = 0f
+    private var nextBlinkAt = 2.8f
+    private var blinkAmount = 0f // 0 = open, 1 = closed
+    private var shockwavePhase = 0f // 0 = inactive, 0..1 expanding ring
+    private var lastFrameNs = 0L
+    private var running = false
 
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val earPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
     private val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(95, 255, 255, 255)
+        style = Paint.Style.FILL
     }
-    private val bellyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(72, 255, 255, 255)
+    private val visorPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = 0xEE070B14.toInt()
     }
-    private val tuftPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#34C759")
+    private val visorRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        color = 0x55FFFFFF
     }
-    private val tuftHighlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#7CE897")
+    private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
     }
-    private val eyeWhitePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-    }
-    private val pupilPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#141923")
-    }
-    private val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-    }
-    private val blushPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(130, 255, 130, 150)
-    }
-    private val mouthStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#141923")
+    private val mouthPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
     }
-    private val mouthFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#141923")
-    }
-    private val tonguePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FF6B81")
-    }
-    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-    }
-    private val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FFD60A")
-    }
-    private val shieldPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#FF9F0A")
+    private val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
     }
-    private val shieldBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+    private val orbitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val shockPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
     }
-    private val wingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#1E9E89")
-    }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(55, 0, 0, 0)
+
+    private val bodyRect = RectF()
+    private val visorRect = RectF()
+    private val mouthRect = RectF()
+    private val orbitRect = RectF()
+    private val earPath = Path()
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            val dt = if (lastFrameNs == 0L) 0.016f
+            else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.004f, 0.05f)
+            lastFrameNs = frameTimeNanos
+
+            // Smooth RMS with fast attack, gentle release
+            val targetRms = rmsLevel.coerceIn(0f, 1f)
+            val alpha = if (targetRms > smoothRms) 0.35f else 0.12f
+            smoothRms += (targetRms - smoothRms) * alpha
+
+            val speed = when (state) {
+                DuplexState.THINKING -> 4.2f
+                DuplexState.LISTENING -> 2.8f
+                DuplexState.SPEAKING -> 3.4f
+                DuplexState.SAFETY_HOLD -> 2.4f
+                DuplexState.BARGE_IN -> 5.0f
+                else -> 1.6f
+            }
+            phase = (phase + dt * speed) % (2f * PI.toFloat() * 100f)
+
+            // Natural blink cycle
+            blinkTimer += dt
+            if (blinkTimer >= nextBlinkAt) {
+                val intoBlink = blinkTimer - nextBlinkAt
+                val blinkDur = 0.16f
+                if (intoBlink < blinkDur) {
+                    blinkAmount = sin((intoBlink / blinkDur) * PI.toFloat())
+                } else {
+                    blinkAmount = 0f
+                    blinkTimer = 0f
+                    nextBlinkAt = 2.6f + ((phase * 13.7f) % 2.2f)
+                }
+            }
+
+            if (shockwavePhase > 0f) {
+                shockwavePhase += dt * 2.6f
+                if (shockwavePhase >= 1f) shockwavePhase = 0f
+            }
+
+            invalidate()
+            Choreographer.getInstance().postFrameCallback(this)
+        }
     }
 
-    private val rect = RectF()
-    private val bodyPath = Path()
-    private val mouthPath = Path()
-    private val shieldPath = Path()
-    private val starPath = Path()
-    private val startMs = System.currentTimeMillis()
-    private var lastW = 0
-    private var lastH = 0
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        running = true
+        lastFrameNs = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
+    }
 
-    private fun ensureShaders(cx: Float, cy: Float, r: Float) {
-        val topColor = when (state) {
-            DuplexState.SAFETY_HOLD, DuplexState.HANDOFF -> Color.parseColor("#FF9F0A")
-            DuplexState.LISTENING -> Color.parseColor("#32D74B")
-            DuplexState.THINKING -> Color.parseColor("#4ECDC4")
-            else -> Color.parseColor("#38E5A2")
-        }
-        val botColor = when (state) {
-            DuplexState.SAFETY_HOLD, DuplexState.HANDOFF -> Color.parseColor("#E07A00")
-            DuplexState.LISTENING -> Color.parseColor("#18A87A")
-            DuplexState.THINKING -> Color.parseColor("#1DA1B8")
-            else -> Color.parseColor("#14B88A")
-        }
-        bodyPaint.shader = LinearGradient(
-            cx, cy - r * 1.15f, cx, cy + r * 1.05f,
-            topColor, botColor, Shader.TileMode.CLAMP
-        )
-        wingPaint.color = botColor
+    override fun onDetachedFromWindow() {
+        running = false
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (width == 0 || height == 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
 
-        val t = (System.currentTimeMillis() - startMs) / 1000f
-        val cx = width / 2f
-        val cy = height / 2f + height * 0.04f
-        val r = minOf(width, height) * 0.34f
+        val cx = w * 0.5f
+        val cy = h * 0.52f
+        val baseR = min(w, h) * 0.33f
 
-        ensureShaders(cx, cy, r)
-        lastW = width
-        lastH = height
+        val (primaryCol, secondaryCol, eyeCol) = paletteForState(state)
 
-        // Squash & stretch breathing animation
-        val breath = sin(t * 2.8f)
-        val hop = when (state) {
-            DuplexState.SPEAKING -> -rmsLevel * r * 0.28f - kotlin.math.abs(sin(t * 9f)) * r * 0.08f
-            DuplexState.BARGE_IN -> -r * 0.14f
-            else -> breath * r * 0.045f
+        // 1. 3-Layer Dynamic Voice Aura
+        val rmsBoost = smoothRms * baseR * 0.45f
+        val breath = sin(phase) * 0.035f
+        for (layer in 3 downTo 1) {
+            val layerR = baseR * (1.06f + layer * 0.14f + breath) + rmsBoost * (layer * 0.35f)
+            val baseAlpha = when (state) {
+                DuplexState.LISTENING, DuplexState.SPEAKING -> (54 - layer * 13) + (smoothRms * 55).toInt()
+                DuplexState.SAFETY_HOLD -> (60 - layer * 14)
+                DuplexState.THINKING -> (44 - layer * 10)
+                else -> (28 - layer * 7)
+            }.coerceIn(6, 120)
+            auraPaint.shader = RadialGradient(
+                cx, cy, layerR.coerceAtLeast(1f),
+                Color.argb(baseAlpha, Color.red(primaryCol), Color.green(primaryCol), Color.blue(primaryCol)),
+                Color.TRANSPARENT,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, layerR, auraPaint)
         }
-        val sx = 1f + when (state) {
-            DuplexState.SPEAKING -> rmsLevel * 0.07f
-            else -> -breath * 0.025f
-        }
-        val sy = 1f / sx
-        val my = cy + hop
 
-        // Soft ground shadow
-        val shadowScale = (1f + hop / (r * 2f)).coerceIn(0.65f, 1.1f)
-        canvas.drawOval(
-            cx - r * 0.62f * shadowScale,
-            cy + r * 0.90f,
-            cx + r * 0.62f * shadowScale,
-            cy + r * 1.06f,
-            shadowPaint
+        // 2. Barge-In Shockwave Ripple
+        if (shockwavePhase > 0f) {
+            val sr = baseR * (1.0f + shockwavePhase * 0.75f)
+            shockPaint.strokeWidth = (1f - shockwavePhase) * (baseR * 0.14f)
+            shockPaint.color = Color.argb(
+                ((1f - shockwavePhase) * 210).toInt().coerceIn(0, 255),
+                255, 214, 10
+            )
+            canvas.drawCircle(cx, cy, sr, shockPaint)
+        }
+
+        // Breathing squash-and-stretch + float bob
+        val bobY = sin(phase) * (baseR * 0.07f)
+        val scaleX = 1f + sin(phase + 0.5f) * 0.025f + smoothRms * 0.07f
+        val scaleY = 1f - sin(phase + 0.5f) * 0.025f + smoothRms * 0.05f
+
+        canvas.save()
+        canvas.translate(cx, cy + bobY)
+        canvas.scale(scaleX, scaleY)
+
+        // 3. Cute Tapered Ear-Fins
+        val earWiggle = sin(phase * 1.4f) * (baseR * 0.05f)
+        earPaint.shader = LinearGradient(
+            0f, -baseR * 1.15f, 0f, -baseR * 0.35f,
+            primaryCol, secondaryCol, Shader.TileMode.CLAMP
         )
+        drawEarFin(canvas, -1f, baseR, earWiggle)
+        drawEarFin(canvas, 1f, baseR, -earWiggle)
 
-        // State halos behind character
+        // 4. Squircle Orb Body
+        val bw = baseR * 1.06f
+        val bh = baseR * 0.96f
+        val cornerR = baseR * 0.62f
+        bodyRect.set(-bw, -bh, bw, bh)
+        bodyPaint.shader = RadialGradient(
+            -bw * 0.25f, -bh * 0.38f, baseR * 1.75f,
+            intArrayOf(lighten(primaryCol, 0.28f), primaryCol, secondaryCol),
+            floatArrayOf(0f, 0.52f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(bodyRect, cornerR, cornerR, bodyPaint)
+
+        // Specular top-left glass dome highlight
+        highlightPaint.shader = LinearGradient(
+            0f, -bh, 0f, -bh * 0.15f,
+            0x66FFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP
+        )
+        val hiRect = RectF(-bw * 0.72f, -bh * 0.88f, bw * 0.72f, -bh * 0.18f)
+        canvas.drawRoundRect(hiRect, bh * 0.45f, bh * 0.45f, highlightPaint)
+
+        // 1px Specular Body Rim
+        rimPaint.strokeWidth = (baseR * 0.055f).coerceAtLeast(1.5f)
+        rimPaint.shader = LinearGradient(
+            0f, -bh, 0f, bh,
+            0x99FFFFFF.toInt(), 0x22FFFFFF, Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(bodyRect, cornerR, cornerR, rimPaint)
+
+        // 5. Deep Obsidian Glass Visor Pill
+        val vw = bw * 0.74f
+        val vh = bh * 0.44f
+        val vy = bh * 0.06f
+        visorRect.set(-vw, vy - vh, vw, vy + vh)
+        canvas.drawRoundRect(visorRect, vh, vh, visorPaint)
+        visorRimPaint.strokeWidth = (baseR * 0.035f).coerceAtLeast(1f)
+        canvas.drawRoundRect(visorRect, vh, vh, visorRimPaint)
+
+        // 6. Expressive Gaze-Tracking Eyes inside Visor
+        val gazeX = when (state) {
+            DuplexState.THINKING -> cos(phase * 1.6f) * (vw * 0.18f)
+            DuplexState.LISTENING -> sin(phase * 0.7f) * (vw * 0.06f)
+            else -> sin(phase * 0.45f) * (vw * 0.08f)
+        }
+        val gazeY = when (state) {
+            DuplexState.THINKING -> -vh * 0.14f
+            DuplexState.SAFETY_HOLD -> 0f
+            else -> cos(phase * 0.45f) * (vh * 0.05f)
+        }
+        val eyeOffsetX = vw * 0.36f
+        val eyeR = (vh * 0.34f).coerceAtLeast(2.2f)
+        val eyeScaleY = (1f - blinkAmount * 0.88f).coerceAtLeast(0.12f)
+
+        eyePaint.color = eyeCol
+        drawEye(canvas, -eyeOffsetX + gazeX, vy - vh * 0.04f + gazeY, eyeR, eyeScaleY)
+        drawEye(canvas, eyeOffsetX + gazeX, vy - vh * 0.04f + gazeY, eyeR, eyeScaleY)
+
+        // 7. Tiny Friendly Smile / Speaking Waveform Arc
+        mouthPaint.color = eyeCol
+        mouthPaint.strokeWidth = (baseR * 0.065f).coerceAtLeast(1.8f)
+        val mw = vw * 0.24f
+        val my = vy + vh * 0.34f
         when (state) {
-            DuplexState.LISTENING -> {
-                haloPaint.color = Color.parseColor("#32D74B")
-                haloPaint.strokeWidth = r * 0.10f
-                val pulse = 1.24f + rmsLevel * 0.30f + sin(t * 5.2f) * 0.07f
-                haloPaint.alpha = (120 + (sin(t * 5.2f) * 60).toInt()).coerceIn(50, 190)
-                canvas.drawCircle(cx, my, r * pulse, haloPaint)
+            DuplexState.SPEAKING -> {
+                val openH = (vh * 0.22f + smoothRms * vh * 0.42f).coerceAtMost(vh * 0.48f)
+                mouthRect.set(-mw, my - openH * 0.4f, mw, my + openH * 0.6f)
+                canvas.drawArc(mouthRect, 10f, 160f, false, mouthPaint)
             }
-            DuplexState.BARGE_IN -> {
-                haloPaint.color = Color.parseColor("#FFD60A")
-                haloPaint.strokeWidth = r * 0.12f
-                haloPaint.alpha = 210
-                canvas.drawCircle(cx, my, r * 1.36f, haloPaint)
+            DuplexState.SAFETY_HOLD -> {
+                // Steady attentive straight line
+                canvas.drawLine(-mw * 0.8f, my, mw * 0.8f, my, mouthPaint)
             }
             DuplexState.THINKING -> {
-                for (i in 0 until 3) {
-                    val a = t * 3.6f + i * 2.094f
-                    val ox = cx + cos(a) * r * 1.25f
-                    val oy = my - r * 0.15f + sin(a) * r * 0.95f
-                    drawTinyStar(canvas, ox, oy, r * 0.14f, starPaint)
-                }
+                // Subtle curious dot
+                canvas.drawCircle(gazeX * 0.4f, my, mouthPaint.strokeWidth * 0.6f, eyePaint)
             }
-            else -> Unit
-        }
-
-        canvas.save()
-        canvas.scale(sx, sy, cx, my + r * 0.45f)
-
-        // Cute side waving arms/flippers
-        val wave = if (state == DuplexState.SPEAKING) sin(t * 10f) * 0.28f else sin(t * 2.8f) * 0.08f
-        canvas.save()
-        canvas.rotate(-18f + Math.toDegrees(wave.toDouble()).toFloat(), cx - r * 0.86f, my + r * 0.12f)
-        rect.set(cx - r * 1.12f, my - r * 0.05f, cx - r * 0.72f, my + r * 0.56f)
-        canvas.drawRoundRect(rect, r * 0.25f, r * 0.25f, wingPaint)
-        canvas.restore()
-
-        canvas.save()
-        canvas.rotate(18f - Math.toDegrees(wave.toDouble()).toFloat(), cx + r * 0.86f, my + r * 0.12f)
-        rect.set(cx + r * 0.72f, my - r * 0.05f, cx + r * 1.12f, my + r * 0.56f)
-        canvas.drawRoundRect(rect, r * 0.25f, r * 0.25f, wingPaint)
-        canvas.restore()
-
-        // Cute bouncy leaf-tuft on top of head
-        val tuftSway = sin(t * 3.2f) * 5f
-        canvas.save()
-        canvas.rotate(tuftSway, cx, my - r * 0.86f)
-        rect.set(cx - r * 0.18f, my - r * 1.24f, cx + r * 0.06f, my - r * 0.76f)
-        canvas.drawRoundRect(rect, r * 0.16f, r * 0.16f, tuftPaint)
-        rect.set(cx - r * 0.02f, my - r * 1.14f, cx + r * 0.20f, my - r * 0.78f)
-        canvas.drawRoundRect(rect, r * 0.14f, r * 0.14f, tuftHighlight)
-        canvas.restore()
-
-        // Plump adorable bean/teardrop body
-        bodyPath.reset()
-        bodyPath.moveTo(cx, my - r * 0.94f)
-        bodyPath.cubicTo(
-            cx + r * 0.74f, my - r * 0.94f,
-            cx + r * 0.98f, my - r * 0.22f,
-            cx + r * 0.92f, my + r * 0.36f
-        )
-        bodyPath.cubicTo(
-            cx + r * 0.86f, my + r * 0.86f,
-            cx + r * 0.44f, my + r * 0.92f,
-            cx, my + r * 0.92f
-        )
-        bodyPath.cubicTo(
-            cx - r * 0.44f, my + r * 0.92f,
-            cx - r * 0.86f, my + r * 0.86f,
-            cx - r * 0.92f, my + r * 0.36f
-        )
-        bodyPath.cubicTo(
-            cx - r * 0.98f, my - r * 0.22f,
-            cx - r * 0.74f, my - r * 0.94f,
-            cx, my - r * 0.94f
-        )
-        bodyPath.close()
-        canvas.drawPath(bodyPath, bodyPaint)
-
-        // Soft glossy forehead highlight
-        rect.set(cx - r * 0.48f, my - r * 0.78f, cx + r * 0.16f, my - r * 0.44f)
-        canvas.drawOval(rect, highlightPaint)
-
-        // Warm creamy tummy oval
-        rect.set(cx - r * 0.56f, my + r * 0.20f, cx + r * 0.56f, my + r * 0.84f)
-        canvas.drawOval(rect, bellyPaint)
-
-        // Big expressive Duolingo/Regain-style eyes
-        val blinkPhase = t % 3.8f
-        val blinkFactor = if (state == DuplexState.IDLE && blinkPhase > 3.62f) 0.12f else 1f
-        val eyeXOff = r * 0.33f
-        val eyeY = my - r * 0.10f
-        val eyeW = r * 0.23f
-        val eyeH = r * 0.27f * blinkFactor
-        val lookX = if (state == DuplexState.THINKING) sin(t * 2.5f) * r * 0.05f else 0f
-        val lookY = if (state == DuplexState.THINKING) -r * 0.04f else 0f
-
-        for (sign in listOf(-1f, 1f)) {
-            val ex = cx + sign * eyeXOff
-            canvas.drawOval(ex - eyeW, eyeY - eyeH, ex + eyeW, eyeY + eyeH, eyeWhitePaint)
-            if (blinkFactor > 0.35f) {
-                val pW = eyeW * 0.62f
-                val pH = eyeH * 0.66f
-                val px = ex + lookX
-                val py = eyeY + lookY + r * 0.01f
-                canvas.drawOval(px - pW, py - pH, px + pW, py + pH, pupilPaint)
-                // Big sparkling catchlight + tiny secondary sparkle
-                canvas.drawCircle(px - pW * 0.36f, py - pH * 0.36f, pW * 0.34f, sparklePaint)
-                canvas.drawCircle(px + pW * 0.35f, py + pH * 0.30f, pW * 0.16f, sparklePaint)
-            }
-        }
-
-        // Rosy blush cheeks
-        canvas.drawOval(
-            cx - r * 0.68f, eyeY + r * 0.20f,
-            cx - r * 0.38f, eyeY + r * 0.36f, blushPaint
-        )
-        canvas.drawOval(
-            cx + r * 0.38f, eyeY + r * 0.20f,
-            cx + r * 0.68f, eyeY + r * 0.36f, blushPaint
-        )
-
-        // Cute smile / talking mouth
-        val mouthY = eyeY + r * 0.30f
-        if (state == DuplexState.SPEAKING) {
-            val openH = r * (0.10f + rmsLevel * 0.18f)
-            rect.set(cx - r * 0.19f, mouthY - r * 0.04f, cx + r * 0.19f, mouthY + openH)
-            canvas.drawOval(rect, mouthFill)
-            rect.set(cx - r * 0.11f, mouthY + openH * 0.42f, cx + r * 0.11f, mouthY + openH * 0.96f)
-            canvas.drawOval(rect, tonguePaint)
-        } else {
-            mouthStroke.strokeWidth = r * 0.065f
-            mouthPath.reset()
-            if (state == DuplexState.SAFETY_HOLD || state == DuplexState.HANDOFF) {
-                // Cute concerned little 'o'
-                canvas.drawCircle(cx, mouthY + r * 0.04f, r * 0.07f, mouthStroke)
-            } else {
-                mouthPath.moveTo(cx - r * 0.16f, mouthY)
-                mouthPath.quadTo(cx, mouthY + r * 0.16f, cx + r * 0.16f, mouthY)
-                canvas.drawPath(mouthPath, mouthStroke)
+            else -> {
+                mouthRect.set(-mw, my - vh * 0.18f, mw, my + vh * 0.22f)
+                canvas.drawArc(mouthRect, 18f, 144f, false, mouthPaint)
             }
         }
 
         canvas.restore()
 
-        // Cute protective golden shield badge on SAFETY_HOLD / HANDOFF
-        if (state == DuplexState.SAFETY_HOLD || state == DuplexState.HANDOFF) {
-            val sx0 = cx + r * 0.72f
-            val sy0 = my - r * 0.66f
-            val sr = r * 0.34f
-            shieldBorder.strokeWidth = r * 0.07f
-            shieldPath.reset()
-            shieldPath.moveTo(sx0, sy0 - sr)
-            shieldPath.lineTo(sx0 + sr * 0.85f, sy0 - sr * 0.48f)
-            shieldPath.lineTo(sx0 + sr * 0.68f, sy0 + sr * 0.38f)
-            shieldPath.lineTo(sx0, sy0 + sr)
-            shieldPath.lineTo(sx0 - sr * 0.68f, sy0 + sr * 0.38f)
-            shieldPath.lineTo(sx0 - sr * 0.85f, sy0 - sr * 0.48f)
-            shieldPath.close()
-            canvas.drawPath(shieldPath, shieldPaint)
-            canvas.drawPath(shieldPath, shieldBorder)
+        // 8. 3D Orbital Thinking Ring (drawn around body during THINKING)
+        if (state == DuplexState.THINKING) {
+            canvas.save()
+            canvas.translate(cx, cy + bobY)
+            canvas.rotate(-18f)
+            val rx = baseR * 1.42f
+            val ry = baseR * 0.46f
+            orbitRect.set(-rx, -ry, rx, ry)
+            orbitPaint.strokeWidth = (baseR * 0.08f).coerceAtLeast(2.2f)
+            orbitPaint.shader = LinearGradient(
+                -rx, 0f, rx, 0f,
+                intArrayOf(Color.TRANSPARENT, LiquidGlassTokens.ACCENT_CORE, LiquidGlassTokens.ACCENT_VIOLET, Color.TRANSPARENT),
+                floatArrayOf(0f, 0.35f, 0.72f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            val startDeg = ((phase * 58f) % 360f)
+            canvas.drawArc(orbitRect, startDeg, 165f, false, orbitPaint)
+            canvas.restore()
         }
 
-        postInvalidateOnAnimation()
+        // 9. Safety Gate Shield Halo
+        if (state == DuplexState.SAFETY_HOLD) {
+            val pulse = 1.24f + sin(phase * 2.2f) * 0.07f
+            shockPaint.strokeWidth = (baseR * 0.09f).coerceAtLeast(2.2f)
+            shockPaint.color = LiquidGlassTokens.STATUS_DANGER
+            canvas.drawCircle(cx, cy + bobY, baseR * pulse, shockPaint)
+        }
     }
 
-    private fun drawTinyStar(canvas: Canvas, x: Float, y: Float, size: Float, paint: Paint) {
-        starPath.reset()
-        starPath.moveTo(x, y - size)
-        starPath.lineTo(x + size * 0.30f, y - size * 0.30f)
-        starPath.lineTo(x + size, y)
-        starPath.lineTo(x + size * 0.30f, y + size * 0.30f)
-        starPath.lineTo(x, y + size)
-        starPath.lineTo(x - size * 0.30f, y + size * 0.30f)
-        starPath.lineTo(x - size, y)
-        starPath.lineTo(x - size * 0.30f, y - size * 0.30f)
-        starPath.close()
-        canvas.drawPath(starPath, paint)
+    private fun drawEarFin(canvas: Canvas, dir: Float, r: Float, wiggle: Float) {
+        earPath.reset()
+        earPath.moveTo(dir * r * 0.56f, -r * 0.76f)
+        earPath.quadTo(
+            dir * r * 1.06f, -r * 1.22f + wiggle,
+            dir * r * 0.94f, -r * 0.44f
+        )
+        earPath.close()
+        canvas.drawPath(earPath, earPaint)
+    }
+
+    private fun drawEye(canvas: Canvas, x: Float, y: Float, r: Float, scaleY: Float) {
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.scale(1f, scaleY)
+        canvas.drawCircle(0f, 0f, r, eyePaint)
+        // Tiny specular catchlight inside each eye
+        val catchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFFFFF.toInt() }
+        canvas.drawCircle(-r * 0.28f, -r * 0.28f, r * 0.28f, catchPaint)
+        canvas.restore()
+    }
+
+    private fun paletteForState(st: DuplexState): Triple<Int, Int, Int> = when (st) {
+        DuplexState.LISTENING -> Triple(
+            LiquidGlassTokens.STATUS_OK,
+            0xFF0E9F6E.toInt(),
+            0xFFA7F3D0.toInt()
+        )
+        DuplexState.THINKING -> Triple(
+            LiquidGlassTokens.ACCENT_CORE,
+            LiquidGlassTokens.ACCENT_INDIGO,
+            0xFFE0F2FE.toInt()
+        )
+        DuplexState.SPEAKING -> Triple(
+            LiquidGlassTokens.ACCENT_INDIGO,
+            LiquidGlassTokens.ACCENT_VIOLET,
+            0xFFF5F3FF.toInt()
+        )
+        DuplexState.BARGE_IN -> Triple(
+            LiquidGlassTokens.STATUS_WARN,
+            0xFFD97706.toInt(),
+            0xFFFEF3C7.toInt()
+        )
+        DuplexState.SAFETY_HOLD -> Triple(
+            LiquidGlassTokens.STATUS_DANGER,
+            0xFFBE123C.toInt(),
+            0xFFFFE4E6.toInt()
+        )
+        DuplexState.HANDOFF -> Triple(
+            LiquidGlassTokens.STATUS_WARN,
+            0xFFB45309.toInt(),
+            0xFFFEF3C7.toInt()
+        )
+        DuplexState.IDLE -> Triple(
+            LiquidGlassTokens.ACCENT_CORE,
+            LiquidGlassTokens.ACCENT_INDIGO,
+            0xFFE0F2FE.toInt()
+        )
+    }
+
+    private fun lighten(color: Int, factor: Float): Int {
+        val r = (Color.red(color) + ((255 - Color.red(color)) * factor)).toInt().coerceIn(0, 255)
+        val g = (Color.green(color) + ((255 - Color.green(color)) * factor)).toInt().coerceIn(0, 255)
+        val b = (Color.blue(color) + ((255 - Color.blue(color)) * factor)).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
     }
 }

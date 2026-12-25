@@ -1,8 +1,10 @@
 package com.aagna.os.voice
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -16,22 +18,38 @@ import kotlin.math.sqrt
 
 /**
  * Native 16 kHz PCM16 mono audio engine:
- * - AudioRecord with hardware AcousticEchoCanceler emitting 100 ms (3,200 byte) chunks
- * - AudioTrack supporting <20 ms pause/flush barge-in
+ * - AudioRecord with hardware AcousticEchoCanceler + AudioManager.MODE_IN_COMMUNICATION
+ *   emitting 100 ms (3,200 byte) chunks.
+ * - Software 300 ms echo cooldown gate (`isSpeakingOrCooldown`) so speakerphone TTS
+ *   never self-triggers STT barge-in on budget Android devices.
+ * - AudioTrack supporting <20 ms pause/flush barge-in.
  */
 class VoiceAudioEngine(
     private val onPcmChunk: (ByteArray) -> Unit,
-    private val onRmsLevel: (Float) -> Unit = {}
+    private val onRmsLevel: (Float) -> Unit = {},
+    context: Context? = null
 ) {
+    private val audioManager: AudioManager? =
+        context?.applicationContext?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var previousAudioMode: Int? = null
+
     private var recorder: AudioRecord? = null
     private var aec: AcousticEchoCanceler? = null
     private var recordJob: Job? = null
     private var track: AudioTrack? = null
     private val trackLock = Any()
 
+    @Volatile private var lastPlaybackWriteMs: Long = 0L
+
+    /** True while TTS audio was written within the last 300 ms (echo tail guard). */
+    val isSpeakingOrCooldown: Boolean
+        get() = (System.currentTimeMillis() - lastPlaybackWriteMs) < ECHO_COOLDOWN_MS
+
     @SuppressLint("MissingPermission")
     fun startRecording(scope: CoroutineScope) {
         stopRecording()
+        enterCommunicationMode()
+
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
@@ -47,6 +65,7 @@ class VoiceAudioEngine(
         )
         if (rec.state != AudioRecord.STATE_INITIALIZED) {
             rec.release()
+            restoreAudioMode()
             return
         }
         if (AcousticEchoCanceler.isAvailable()) {
@@ -61,8 +80,13 @@ class VoiceAudioEngine(
                 val read = rec.read(buf, 0, buf.size)
                 if (read > 0) {
                     val out = if (read == buf.size) buf.copyOf() else buf.copyOf(read)
-                    onPcmChunk(out)
-                    onRmsLevel(computeRms(out))
+                    val rms = computeRms(out)
+                    // Software echo gate: suppress low-energy speaker bleed during TTS cooldown,
+                    // while still allowing loud human barge-in (> 0.14 RMS) through immediately.
+                    if (!isSpeakingOrCooldown || rms >= BARGE_IN_RMS_OVERRIDE) {
+                        onPcmChunk(out)
+                    }
+                    onRmsLevel(rms)
                 }
             }
         }
@@ -82,6 +106,28 @@ class VoiceAudioEngine(
             recorder?.release()
         } catch (_: Exception) {}
         recorder = null
+        restoreAudioMode()
+    }
+
+    private fun enterCommunicationMode() {
+        val am = audioManager ?: return
+        try {
+            if (previousAudioMode == null) {
+                previousAudioMode = am.mode
+            }
+            if (am.mode != AudioManager.MODE_IN_COMMUNICATION) {
+                am.mode = AudioManager.MODE_IN_COMMUNICATION
+            }
+        } catch (_: Exception) {}
+    }
+
+    private fun restoreAudioMode() {
+        val am = audioManager ?: return
+        val prev = previousAudioMode ?: return
+        previousAudioMode = null
+        try {
+            am.mode = prev
+        } catch (_: Exception) {}
     }
 
     fun ensurePlaybackTrack(): AudioTrack {
@@ -119,13 +165,16 @@ class VoiceAudioEngine(
 
     fun writePcm16(bytes: ByteArray) {
         if (bytes.isEmpty()) return
+        lastPlaybackWriteMs = System.currentTimeMillis()
         onRmsLevel(computeRms(bytes))
         val t = ensurePlaybackTrack()
         t.write(bytes, 0, bytes.size, AudioTrack.WRITE_BLOCKING)
+        lastPlaybackWriteMs = System.currentTimeMillis()
     }
 
     /** <20 ms hard barge-in flush. */
     fun flushPlayback() {
+        lastPlaybackWriteMs = 0L
         synchronized(trackLock) {
             val t = track ?: return
             try {
@@ -167,5 +216,7 @@ class VoiceAudioEngine(
     companion object {
         const val SAMPLE_RATE = 16_000
         const val CHUNK_BYTES_100MS = 3_200 // 16000 * 2 * 0.1s
+        const val ECHO_COOLDOWN_MS = 300L
+        const val BARGE_IN_RMS_OVERRIDE = 0.14f
     }
 }
