@@ -231,6 +231,46 @@ class AgentLoopEngine(
                     completedSteps.add(msg)
                     emitFast(msg)
                     historyStore.add(SummaryEntry(kind = "Intent OS", title = userGoal.take(64), body = msg, spokenSummary = msg))
+
+                    // For WhatsApp messages, wait for the chat to load and arm a real Safety Gate
+                    // on the Send button so saying "Yes" / "Avunu" / "Haan" or tapping Confirm actually sends it!
+                    if (intentPlan.action == "whatsapp_message") {
+                        val a11ySvc = AagnaAccessibilityService.instance
+                        if (a11ySvc != null) {
+                            delay(1600L)
+                            val waScreen = a11ySvc.readPrunedScreen()
+                            val sendNode = waScreen.nodes.firstOrNull { n ->
+                                n.clickable && (
+                                    n.text.equals("Send", ignoreCase = true) ||
+                                        n.resIdShort.equals("#send", ignoreCase = true)
+                                    )
+                            }
+                            if (sendNode != null) {
+                                val sendAction = PlannedAction(
+                                    toolName = "tap_node",
+                                    args = buildJsonObject {
+                                        put("id", sendNode.idx)
+                                        put("label", "Send")
+                                    },
+                                    targetText = "Send \"${intentPlan.text}\" to ${intentPlan.target}"
+                                )
+                                val verdict = SafetyVerdict(
+                                    decision = SafetyDecision.HARD_PAUSE,
+                                    reason = "whatsapp_send_confirm",
+                                    noulScore = 0.90,
+                                    actionCategory = "send_message",
+                                    categoryProb = 0.95,
+                                    pregateMatched = true
+                                )
+                                val hold = PendingSafetyHold(sendAction, verdict, waScreen.screenHash, userGoal, langCode)
+                                pendingHold = hold
+                                onSafetyHold(hold)
+                                onSpeak(LocalizedCopy.safetyHold(langCode, sendAction.targetText), false)
+                                return
+                            }
+                        }
+                    }
+
                     onSpeak(msg, false)
                     return
                 }
