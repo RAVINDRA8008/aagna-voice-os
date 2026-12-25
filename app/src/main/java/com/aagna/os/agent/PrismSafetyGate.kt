@@ -193,7 +193,7 @@ class PrismSafetyGate(baseClient: OkHttpClient) {
         )
 
         private val RE_PREGATE = Regex(
-            "(?i)(?:\\b(?:pay|send|transfer|upi|order|place\\s+order|confirm|book\\s+now|checkout|delete|remove|uninstall|proceed\\s+to\\s+pay|bhej|bhugtan)\\b|చెల్లించు|పంపు|ఆర్డర్)"
+            "(?i)(?:\\b(?:pay|send|transfer|upi|order|place\\s+order|confirm|book\\s+now|checkout|delete|remove|uninstall|factory\\s+reset|reset|restart|reboot|power\\s+off|shut\\s+down|proceed\\s+to\\s+pay|bhej|bhugtan)\\b|చెల్లించు|పంపు|ఆర్డర్|డిలీట్)"
         )
         private val RE_YES = Regex(
             "(?i)\\b(yes|yeah|yep|haan|ha|avunu|chey|cheyyi|proceed|confirm|go\\s+ahead|ok|okay|sure|kar\\s+do|bhej\\s+do)\\b|అవును|చేయి|సరే|हाँ"

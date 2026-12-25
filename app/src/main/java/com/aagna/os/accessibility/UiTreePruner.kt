@@ -104,8 +104,13 @@ object UiTreePruner {
     private val RE_PAN = Regex("\\b[A-Z]{5}\\d{4}[A-Z]\\b")
     private val RE_UPI = Regex("(?i)\\b[a-zA-Z0-9._-]{2,}@(ybl|okaxis|oksbi|okicici|okhdfcbank|paytm|ibl|axl|upi)\\b")
     private val RE_HANDOFF = Regex(
-        "(?i)\\b(upi\\s*pin|enter\\s*pin|mpin|captcha|verify\\s*you\\s*are\\s*human|biometric|fingerprint|face\\s*unlock|verify\\s*otp|enter\\s*otp)\\b"
+        "(?i)\\b(enter\\s+upi\\s*pin|upi\\s*pin|enter\\s+pin|enter\\s+mpin|mpin|verify\\s+you\\s+are\\s+human|enter\\s+otp|verify\\s+otp|one[ -]?time\\s+password|i\\s+am\\s+not\\s+a\\s+robot)\\b"
     )
+
+    private fun hasHandoffHint(s: String): Boolean =
+        s.contains("pin", true) || s.contains("otp", true) ||
+            s.contains("robot", true) || s.contains("human", true) ||
+            s.contains("one time password", true) || s.contains("one-time password", true)
 
     private val CTA_FAST_WORDS = arrayOf(
         "pay", "send", "order", "confirm", "search", "add", "next",
@@ -119,11 +124,6 @@ object UiTreePruner {
         }
         return false
     }
-
-    private fun hasHandoffHint(s: String): Boolean =
-        s.contains("pin", true) || s.contains("otp", true) ||
-            s.contains("capt", true) || s.contains("biom", true) ||
-            s.contains("fing", true) || s.contains("face", true)
 
     fun redactText(text: String, isPassword: Boolean = false, attrBlob: String = ""): String {
         if (isPassword) return "[PWD_REDACTED]"

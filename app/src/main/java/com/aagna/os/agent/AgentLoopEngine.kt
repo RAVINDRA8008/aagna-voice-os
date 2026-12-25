@@ -241,7 +241,7 @@ class AgentLoopEngine(
             val rec = state.nextRecovery(screen, lastTool = action.toolName, lastFailed = !ok)
             if (rec.kind == "handoff") {
                 onHandoff(rec.reason)
-                onSpeak(LocalizedCopy.handoff(langCode), false)
+                onSpeak(LocalizedCopy.couldNotComplete(langCode), false)
                 return
             }
             recoveryHint = if (rec.kind != "none") rec.reason else ""

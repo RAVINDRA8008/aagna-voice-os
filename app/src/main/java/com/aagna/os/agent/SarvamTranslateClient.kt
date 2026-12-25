@@ -71,6 +71,13 @@ object LocalizedCopy {
         else -> "Please complete this sensitive step directly on your phone."
     }
 
+    fun couldNotComplete(lang: String): String = when (lang) {
+        "te-IN" -> "క్షమించండి, ఈ స్క్రీన్‌పై అది చేయలేకపోయాను. మళ్ళీ చెప్పండి."
+        "hi-IN" -> "माफ़ कीजिए, इस स्क्रीन पर यह नहीं हो पाया। फिर से बोलिए।"
+        "ta-IN" -> "மன்னிக்கவும், இந்தத் திரையில் அதைச் செய்ய முடியவில்லை. மீண்டும் சொல்லுங்கள்."
+        else -> "I couldn't complete that step on this screen. Try asking once more."
+    }
+
     fun greeting(lang: String): String = when (lang) {
         "te-IN" -> "నమస్కారం! నేను ఆజ్ఞ. మీ ఫోన్‌లో ఏ సహాయం కావాలి?"
         "hi-IN" -> "नमस्ते! मैं आज्ञा हूँ। आज आपके फ़ोन पर क्या करूँ?"
