@@ -193,5 +193,19 @@
             </intent-filter>
         </service>
 
+        <!-- Native built-in Agent Keyboard (InputMethodService) for 100% reliable typing -->
+        <service
+            android:name=".ime.AagnaKeyboardIME"
+            android:exported="true"
+            android:label="Aagna Agent Keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/aagna_ime_method" />
+        </service>
+
     </application>
 </manifest>

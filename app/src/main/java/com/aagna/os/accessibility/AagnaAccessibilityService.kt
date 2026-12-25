@@ -220,6 +220,14 @@ class AagnaAccessibilityService : AccessibilityService() {
         inputNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         inputNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
 
+        // 1. Prefer Aagna's built-in InputMethodService when active (100% reliable on YouTube/WebViews/Flutter)
+        if (com.aagna.os.ime.AagnaKeyboardIME.isActive) {
+            delay(80L)
+            if (com.aagna.os.ime.AagnaKeyboardIME.commitText(text, clearFirst = false, submit = submit)) {
+                return true to "Typed '${text.take(24)}' via Aagna Keyboard into #${target?.idx ?: -1}"
+            }
+        }
+
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
@@ -233,9 +241,13 @@ class AagnaAccessibilityService : AccessibilityService() {
             } catch (_: Exception) {}
         }
 
-        if (ok && submit && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (ok && submit) {
             delay(120L)
-            inputNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            if (com.aagna.os.ime.AagnaKeyboardIME.isActive) {
+                com.aagna.os.ime.AagnaKeyboardIME.pressEnter()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                inputNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            }
         }
         return ok to "Typed '${text.take(24)}' into #${target?.idx ?: -1}"
     }
