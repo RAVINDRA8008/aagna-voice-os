@@ -92,6 +92,12 @@
             </intent-filter>
         </activity>
 
+        <!-- v7.0 Dedicated 5-Tab "What Aagna Knows About Me" Memory Center -->
+        <activity
+            android:name=".ui.MemoryCenterActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- v6.0 30-Second Interactive "Get to Know Me" Onboarding -->
         <activity
             android:name=".ui.OnboardingActivity"

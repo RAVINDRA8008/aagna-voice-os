@@ -206,6 +206,16 @@ class AagnaConfig(context: Context) {
         get() = prefs.getBoolean(KEY_HANDS_FREE, true)
         set(value) = prefs.edit().putBoolean(KEY_HANDS_FREE, value).apply()
 
+    /** v7.0 On-device "Hey Aagna" wake-word listener (auto-pauses in Pocket Mode & calls). */
+    var wakeWordEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WAKE_WORD, true)
+        set(value) = prefs.edit().putBoolean(KEY_WAKE_WORD, value).apply()
+
+    /** v7.0 Smart Pocket Mode Guard: blocks wake-word when phone is in pocket or screen off. */
+    var pocketModeGuardEnabled: Boolean
+        get() = prefs.getBoolean(KEY_POCKET_GUARD, true)
+        set(value) = prefs.edit().putBoolean(KEY_POCKET_GUARD, value).apply()
+
     /** v6.0 Private / Incognito Voice Mode: pauses all memory saving & background ingestion. */
     var incognitoMode: Boolean
         get() = prefs.getBoolean(KEY_INCOGNITO, false)
@@ -269,6 +279,8 @@ class AagnaConfig(context: Context) {
         private const val KEY_PERSONA = "persona_mode_v5"
         private const val KEY_HANDS_FREE = "hands_free_continuous_v5"
         private const val KEY_INCOGNITO = "incognito_mode_v6"
+        private const val KEY_WAKE_WORD = "wake_word_enabled_v7"
+        private const val KEY_POCKET_GUARD = "pocket_mode_guard_v7"
         private const val KEY_ONBOARDING_V6 = "onboarding_completed_v6"
         private const val KEY_USER_NAME = "user_display_name_v5"
         private const val KEY_WAKE_WINDOW = "wake_window_v6"

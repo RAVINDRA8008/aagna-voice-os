@@ -53,7 +53,10 @@ import com.aagna.os.brain.AssistantPersona
 import com.aagna.os.brain.CommitmentStore
 import com.aagna.os.brain.EpisodicMemoryStore
 import com.aagna.os.brain.IntentMode
+import com.aagna.os.brain.BackgroundMemoryDistiller
 import com.aagna.os.brain.KnowsMeGraphStore
+import com.aagna.os.voice.AagnaWakeWordEngine
+import com.aagna.os.voice.PocketModeGuard
 import com.aagna.os.security.PrivacyEgressInterceptor
 import android.content.res.Configuration
 import com.aagna.os.brain.PersonalBrainEngine
@@ -124,6 +127,9 @@ class OverlayMascotService : Service() {
     private lateinit var callAutoPill: CallStateAutoPill
     private lateinit var memoryStore: EpisodicMemoryStore
     private lateinit var knowsMeGraph: KnowsMeGraphStore
+    private lateinit var memoryDistiller: BackgroundMemoryDistiller
+    private lateinit var pocketGuard: PocketModeGuard
+    private lateinit var wakeWordEngine: AagnaWakeWordEngine
     private lateinit var commitmentStore: CommitmentStore
     private lateinit var personalBrain: PersonalBrainEngine
     private lateinit var screenCopilot: ScreenCopilotEngine
@@ -184,6 +190,36 @@ class OverlayMascotService : Service() {
         knowsMeGraph = KnowsMeGraphStore(this)
         commitmentStore = CommitmentStore(this)
         personalBrain = PersonalBrainEngine(httpClient, memoryStore, commitmentStore, knowsMeGraph)
+        memoryDistiller = BackgroundMemoryDistiller(
+            httpClient = httpClient,
+            graphStore = knowsMeGraph,
+            apiKeyProvider = { config.sarvamApiKey },
+            isIncognitoProvider = { config.incognitoMode }
+        )
+        memoryDistiller.start(scope)
+        pocketGuard = PocketModeGuard(
+            context = this,
+            allowWhenScreenOff = { !config.pocketModeGuardEnabled },
+            onBlockedStateChanged = { blocked, reason ->
+                if (::wakeWordEngine.isInitialized) wakeWordEngine.onPocketStateChanged(blocked, reason)
+            }
+        )
+        wakeWordEngine = AagnaWakeWordEngine(
+            context = this,
+            pocketGuard = pocketGuard,
+            onWakeDetected = { trailingCmd ->
+                scope.launch {
+                    rootView?.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    if (trailingCmd.isNotBlank()) {
+                        expandDrawer(autoListen = false)
+                        startGoal(trailingCmd, activeLang)
+                    } else {
+                        expandDrawer(autoListen = true)
+                    }
+                }
+            }
+        )
+        if (config.wakeWordEnabled) wakeWordEngine.setEnabled(true)
         screenCopilot = ScreenCopilotEngine(httpClient)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         useBlurBehind = LiquidGlassTokens.isCrossWindowBlurAvailable(wm)
@@ -1036,6 +1072,9 @@ class OverlayMascotService : Service() {
     }
 
     private fun syncMascotState(st: DuplexState) {
+        if (::wakeWordEngine.isInitialized && config.wakeWordEnabled) {
+            wakeWordEngine.setPausedForConversation(st != DuplexState.IDLE)
+        }
         tabMascot.state = st
         heroMascot.state = st
         pillMascot.state = st
@@ -1197,6 +1236,7 @@ class OverlayMascotService : Service() {
                     reply.addedCommitment?.let { chips["Added To-Do"] = it.take(36) }
                     if (config.incognitoMode) chips["Private"] = "Memory paused"
                     if (chips.isNotEmpty()) renderMemoryChips(chips)
+                    memoryDistiller.submitTurn(goal, reply.spokenReply)
                     captionView?.text = reply.spokenReply
                     if (streamedAny) {
                         audioEngine.finishPlaybackUtterance()
@@ -1413,6 +1453,8 @@ class OverlayMascotService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         callAutoPill.stopMonitoring()
+        if (::wakeWordEngine.isInitialized) wakeWordEngine.release()
+        if (::memoryDistiller.isInitialized) memoryDistiller.stop()
         setOverlayFocusable(false)
         activeRecorder?.stop()
         scope.cancel()

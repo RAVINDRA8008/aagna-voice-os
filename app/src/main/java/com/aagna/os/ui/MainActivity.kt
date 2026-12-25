@@ -43,6 +43,7 @@ import com.aagna.os.config.VoiceWarmthPreset
 import java.util.Calendar
 import com.aagna.os.config.AagnaConfig
 import com.aagna.os.os.AagnaNotificationListener
+import com.aagna.os.os.OemSurvivalHelper
 import com.aagna.os.os.SavedPlace
 import com.aagna.os.os.UserVaultStore
 import com.aagna.os.voice.BulbulTtsClient
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var memoryStore: EpisodicMemoryStore
     private lateinit var knowsMeGraph: KnowsMeGraphStore
     private lateinit var incognitoBtn: Button
+    private lateinit var wakeWordBtn: Button
     private lateinit var greetingTitle: TextView
     private lateinit var commitmentStore: CommitmentStore
 
@@ -169,7 +171,7 @@ class MainActivity : AppCompatActivity() {
         hero.addView(greetingTitle)
 
         val subtitle = TextView(this).apply {
-            text = "v6.0 Sweet Voice · Deep Knows-Me Memory · Private & Beast Mode"
+            text = "v7.0 Hey Aagna Wake-Word · Pocket Guard · 24 kHz Sweet Voice · Knows-Me"
             setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
             textSize = 13.5f
             gravity = Gravity.CENTER
@@ -281,6 +283,21 @@ class MainActivity : AppCompatActivity() {
         }
         personaCard.addView(incognitoBtn)
 
+        wakeWordBtn = Button(this).apply {
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                config.wakeWordEnabled = !config.wakeWordEnabled
+                refreshPersonaUi()
+            }
+        }
+        personaCard.addView(wakeWordBtn)
+
         val voicePresetRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -375,7 +392,49 @@ class MainActivity : AppCompatActivity() {
         memCard.addView(addMemRow)
         memoriesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         memCard.addView(memoriesContainer)
+        memCard.addView(Button(this).apply {
+            text = "Open 5-Tab Memory Center (People, Goals, Allergies)  ›"
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            stateListAnimator = null
+            setTextColor(LiquidGlassTokens.WARM_PEACH)
+            background = pillDrawable("#1E2638", 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(40)
+            ).apply { topMargin = dp(10) }
+            setOnClickListener { startActivity(Intent(this@MainActivity, MemoryCenterActivity::class.java)) }
+        })
         root.addView(memCard)
+
+        // Section: OEM Survival & Health Watchdog (Xiaomi / OnePlus / Realme / Vivo / Samsung)
+        root.addView(groupHeader("OEM SURVIVAL & HEALTH"))
+        val oemCard = insetGroupCard(padV = 12)
+        val oemProf = OemSurvivalHelper.detectProfile(this)
+        oemCard.addView(TextView(this).apply {
+            text = "${oemProf.brandLabel} · ${oemProf.severity}"
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        oemCard.addView(TextView(this).apply {
+            text = OemSurvivalHelper.healthSummary(this@MainActivity) + "\n" + oemProf.steps.joinToString("\n")
+            setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
+            textSize = 12.5f
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        oemCard.addView(Button(this).apply {
+            text = "Open OEM Autostart & Battery Settings"
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            stateListAnimator = null
+            setTextColor(LiquidGlassTokens.STATUS_OK)
+            background = pillDrawable("#1E2638", 12)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40))
+            setOnClickListener { OemSurvivalHelper.openOemSurvivalSettings(this@MainActivity) }
+        })
+        root.addView(oemCard)
 
         // Section: 1-Tap Beast Mode Routines
         root.addView(groupHeader("1-TAP VOICE ROUTINES"))
@@ -653,6 +712,10 @@ class MainActivity : AppCompatActivity() {
         incognitoBtn.text = if (incog) "Private Voice Mode: ON (Memory Paused)" else "Private Voice Mode: OFF (Learning Active)"
         incognitoBtn.setTextColor(if (incog) LiquidGlassTokens.STATUS_WARN else LiquidGlassTokens.TEXT_SECONDARY)
         incognitoBtn.background = pillDrawable(if (incog) "#26FBD38D" else "#1E2638", 12)
+        val ww = config.wakeWordEnabled
+        wakeWordBtn.text = if (ww) "'Hey Aagna' Wake-Word: ON (Pocket Guard Active)" else "'Hey Aagna' Wake-Word: OFF"
+        wakeWordBtn.setTextColor(if (ww) LiquidGlassTokens.WARM_CYAN else LiquidGlassTokens.TEXT_SECONDARY)
+        wakeWordBtn.background = pillDrawable(if (ww) "#229CE3EB" else "#1E2638", 12)
     }
 
     private fun refreshCommitmentsUi() {
