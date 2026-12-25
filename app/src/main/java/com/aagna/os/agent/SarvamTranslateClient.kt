@@ -85,6 +85,15 @@ object LocalizedCopy {
         else -> "Hey! I am Aagna, ready to help on your phone."
     }
 
+    fun done(lang: String): String = when (lang) {
+        "te-IN" -> "అయిపోయింది."
+        "hi-IN" -> "हो गया।"
+        "ta-IN" -> "முடிந்தது."
+        else -> "Done."
+    }
+
+    fun confirmPrompt(lang: String, target: String): String = safetyHold(lang, target)
+
     fun langDisplayName(lang: String): String = when (lang) {
         "te-IN" -> "Telugu"
         "hi-IN" -> "Hindi"

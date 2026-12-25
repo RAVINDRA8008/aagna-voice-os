@@ -492,7 +492,7 @@ object KnowsMeInjector {
             candidates += Candidate(MemoryLayer.EPISODIC, ep.summary.take(64), score)
         }
 
-        val idParts = listOf(
+        val idParts = listOfNotNull(
             snap.identity.displayName,
             snap.identity.roleSummary,
             snap.identity.city,

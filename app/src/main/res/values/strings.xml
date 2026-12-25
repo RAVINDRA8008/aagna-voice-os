@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Aagna Voice OS</string>
+    <string name="a11y_service_label">Aagna Voice OS</string>
     <string name="accessibility_service_desc">Lets Aagna read visible screen controls and perform voice-requested taps, typing, and navigation safely on your phone.</string>
 </resources>

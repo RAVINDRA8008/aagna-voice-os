@@ -304,6 +304,7 @@ class RoutineEngine(
                         null,
                         ComponentName(context, MainActivity::class.java),
                         Uri.parse("aagna://zen/${Uri.encode(ruleName)}"),
+                        null,
                         NotificationManager.INTERRUPTION_FILTER_PRIORITY,
                         true
                     )

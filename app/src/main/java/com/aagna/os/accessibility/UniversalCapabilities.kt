@@ -455,7 +455,7 @@ object UniversalIntents {
     fun dialOrCall(context: Context, contactOrPhone: String, directCall: Boolean, confirmedByUser: Boolean): Pair<Boolean, String> {
         val raw = contactOrPhone.trim()
         val digits = if (raw.any { it.isLetter() }) {
-            SkillIntents.lookupContactPhone(context, raw) ?: return false to "Contact '$raw' not found"
+            SkillIntents.lookupContactPhone(context, raw)?.second ?: return false to "Contact '$raw' not found"
         } else {
             raw.replace(Regex("[^+0-9]"), "")
         }
@@ -487,7 +487,7 @@ object UniversalIntents {
     fun composeSms(context: Context, contactOrPhone: String, body: String): Boolean {
         val raw = contactOrPhone.trim()
         val phone = if (raw.any { it.isLetter() }) {
-            SkillIntents.lookupContactPhone(context, raw) ?: raw
+            SkillIntents.lookupContactPhone(context, raw)?.second ?: raw
         } else raw
         val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phone)}")).apply {
             putExtra("sms_body", body)

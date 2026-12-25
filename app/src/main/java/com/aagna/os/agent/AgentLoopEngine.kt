@@ -296,8 +296,11 @@ class AgentLoopEngine(
                 buddy.generateAndMaybeSpeak(
                     apiKey = config.sarvamApiKey,
                     userGoal = userGoal,
+                    currentApp = screen.packageName,
                     langCode = langCode,
-                    cancelSignal = cancelBuddy,
+                    turnId = turnId,
+                    isCurrentTurn = { isCurrentTurn(it) },
+                    cancelled = cancelBuddy,
                     onSpeak = { txt -> onSpeak(txt, false) }
                 )
             }
@@ -317,7 +320,7 @@ class AgentLoopEngine(
             cancelBuddy.set(true)
             recoveryHint = ""
 
-            costTracker.recordPlanner(action.promptTokens, action.completionTokens, action.latencyMs)
+            costTracker.recordLlm(action.promptTokens.toLong(), action.completionTokens.toLong(), latencyMs = action.latencyMs)
             onTelemetry()
 
             if (!isCurrentTurn(turnId)) return
@@ -341,9 +344,9 @@ class AgentLoopEngine(
             }
             if (safetyDecision == SafetyGateDecision.HOLD) {
                 val verdict = SafetyVerdict(
-                    requiresHold = true,
-                    noulScore = 0.92,
-                    reason = "Confirm: ${action.targetText.ifBlank { action.toolName }}"
+                    decision = SafetyDecision.HARD_PAUSE,
+                    reason = "Confirm: ${action.targetText.ifBlank { action.toolName }}",
+                    noulScore = 0.92
                 )
                 pendingHold = PendingSafetyHold(action, verdict, screen.screenHash, userGoal, langCode)
                 emitStep("Waiting for confirmation: ${action.targetText.ifBlank { action.toolName }}")
@@ -433,13 +436,13 @@ class AgentLoopEngine(
                 if (ok && app != null) "Opened ${app.label}." else null
             }
             is FastRouteHit.Navigate -> {
-                val ok = SkillIntents.mapsNavigate(context, hit.destination)
+                val ok = SkillIntents.safeLaunch(context, SkillIntents.mapsNavigate(hit.destination))
                 if (ok) "Starting navigation to ${hit.destination}." else null
             }
             is FastRouteHit.PlayYouTube -> {
                 val a11y = AagnaAccessibilityService.instance ?: return null
                 emitFast("Searching YouTube for '${hit.query}'...")
-                val launched = SkillIntents.youtubeSearch(a11y, hit.query)
+                val launched = SkillIntents.safeLaunch(a11y, SkillIntents.youtubeSearch(hit.query)) { SkillIntents.youtubeSearchBrowserFallback(hit.query) }
                 if (!launched) return null
                 a11y.waitForPackageReady("com.google.android.youtube", timeoutMs = 4500L)
                 delay(700L)
@@ -447,11 +450,11 @@ class AgentLoopEngine(
                 if (tapped) "Playing ${hit.query} on YouTube." else null
             }
             is FastRouteHit.SetTimer -> {
-                val ok = SkillIntents.setTimer(context, hit.seconds, hit.label)
+                val ok = SkillIntents.safeLaunch(context, SkillIntents.setTimer(hit.seconds, hit.label))
                 if (ok) "Timer set for ${hit.seconds} seconds." else null
             }
             is FastRouteHit.SetAlarm -> {
-                val ok = SkillIntents.setAlarm(context, hit.hour, hit.minute, hit.label)
+                val ok = SkillIntents.safeLaunch(context, SkillIntents.setAlarm(hit.hour, hit.minute, hit.label))
                 if (ok) String.format("Alarm set for %02d:%02d.", hit.hour, hit.minute) else null
             }
             is FastRouteHit.DialContact -> {
@@ -488,7 +491,7 @@ class AgentLoopEngine(
         if (action.toolName == "tap_node" || action.toolName == "long_press_node") {
             val nodeId = action.args["id"]?.jsonPrimitive?.intOrNull
             val node = nodeId?.let { a11y.getIndexedNode(it) }
-            val label = listOfNotNull(node?.text, node?.resourceId, action.targetText)
+            val label = listOfNotNull(node?.text, node?.resIdShort, action.targetText)
                 .joinToString(" ").lowercase()
 
             if (HIGH_RISK_COMMIT_REGEX.containsMatchIn(label)) {
@@ -500,14 +503,15 @@ class AgentLoopEngine(
             if (AMBIGUOUS_COMMIT_REGEX.containsMatchIn(label)) {
                 val verdict = safetyGate.evaluate(
                     apiKey = config.sarvamApiKey,
-                    screenTree = screen.compactText,
-                    proposedAction = "${action.toolName}: $label",
+                    toolName = action.toolName,
                     targetText = label,
-                    userGoal = userGoal
+                    screenSummary = screen.compactText,
+                    userGoal = userGoal,
+                    langCode = "en-IN"
                 )
-                costTracker.recordPrism(verdict.latencyMs)
+                costTracker.recordPrism(verdict.inputTokens, verdict.latencyMs)
                 onTelemetry()
-                return if (verdict.requiresHold) SafetyGateDecision.HOLD else SafetyGateDecision.ALLOW
+                return if (verdict.decision != SafetyDecision.ALLOW) SafetyGateDecision.HOLD else SafetyGateDecision.ALLOW
             }
         }
         return SafetyGateDecision.ALLOW
@@ -605,12 +609,12 @@ class AgentLoopEngine(
                     }
                     else -> {
                         emitStep("Opening WhatsApp for $recipient...")
-                        val ok = SkillIntents.whatsappDraft(a11y, resolvedRecipient, body)
+                        val ok = SkillIntents.safeLaunch(a11y, SkillIntents.whatsappDraft(resolvedRecipient, body))
                         if (ok) {
                             val landed = a11y.waitForPackageReady("com.whatsapp", timeoutMs = 4500L)
                             state.markAppRootHash(landed.screenHash)
                             val holdAction = PlannedAction("tap_text", buildJsonObject { put("text", "Send") }, "Send WhatsApp to $recipient: $body")
-                            val verdict = SafetyVerdict(true, 0.96, "Confirm WhatsApp Send")
+                            val verdict = SafetyVerdict(SafetyDecision.HARD_PAUSE, "Confirm WhatsApp Send", 0.96)
                             pendingHold = PendingSafetyHold(holdAction, verdict, landed.screenHash, userGoal, langCode)
                             onSafetyHold(pendingHold!!)
                             onSpeak(LocalizedCopy.confirmPrompt(langCode, "WhatsApp message to $recipient"), false)
@@ -628,7 +632,7 @@ class AgentLoopEngine(
                 val ok = if (mode == "search") {
                     UniversalIntents.openUrl(a11y, "geo:0,0?q=${android.net.Uri.encode(dest)}")
                 } else {
-                    SkillIntents.mapsNavigate(a11y, dest)
+                    SkillIntents.safeLaunch(a11y, SkillIntents.mapsNavigate(dest))
                 }
                 Triple(ok, "Maps: $dest", if (ok) "Opened Google Maps for $dest." else null)
             }
@@ -646,18 +650,18 @@ class AgentLoopEngine(
                 val label = action.args["label"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "Aagna" }
                 val ok = if (kind == "timer") {
                     val secs = action.args["seconds"]?.jsonPrimitive?.intOrNull ?: 60
-                    SkillIntents.setTimer(a11y, secs, label)
+                    SkillIntents.safeLaunch(a11y, SkillIntents.setTimer(secs, label))
                 } else {
                     val h = action.args["hour"]?.jsonPrimitive?.intOrNull ?: 7
                     val m = action.args["minute"]?.jsonPrimitive?.intOrNull ?: 0
-                    SkillIntents.setAlarm(a11y, h, m, label)
+                    SkillIntents.safeLaunch(a11y, SkillIntents.setAlarm(h, m, label))
                 }
                 Triple(ok, "Set $kind", if (ok) "Done! Your $kind is set." else null)
             }
             "youtube_play" -> {
                 val q = action.args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 emitStep("Searching YouTube for '$q'...")
-                val launched = SkillIntents.youtubeSearch(a11y, q)
+                val launched = SkillIntents.safeLaunch(a11y, SkillIntents.youtubeSearch(q)) { SkillIntents.youtubeSearchBrowserFallback(q) }
                 if (!launched) return Triple(false, "YouTube not found", null)
                 val landed = a11y.waitForPackageReady("com.google.android.youtube", timeoutMs = 4500L)
                 state.markAppRootHash(landed.screenHash)
@@ -668,7 +672,7 @@ class AgentLoopEngine(
             }
             "music_play" -> {
                 val q = action.args["query"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val ok = SkillIntents.musicPlay(a11y, q)
+                val ok = SkillIntents.safeLaunch(a11y, SkillIntents.musicPlayFromSearch(q))
                 Triple(ok, "Music: $q", if (ok) "Playing $q." else null)
             }
             "tap_node" -> {

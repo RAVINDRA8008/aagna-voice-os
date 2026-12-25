@@ -94,9 +94,9 @@ class AagnaAccessibilityService : AccessibilityService() {
         lastPkg = pkg
         val imeOpen = isImeVisible()
         val raw = root?.let { toRawNode(it, 0) }
-        val pruned = UiTreePruner.prune(raw, pkg, "", imeOpen)
+        val pruned = UiTreePruner.prune(root = raw, packageName = pkg, activityName = "", imeOpen = imeOpen)
         somNodes.clear()
-        pruned.nodes.forEach { somNodes[it.index] = it }
+        pruned.nodes.forEach { somNodes[it.idx] = it }
         return pruned
     }
 
@@ -127,8 +127,8 @@ class AagnaAccessibilityService : AccessibilityService() {
             className = node.className?.toString().orEmpty(),
             resourceId = node.viewIdResourceName.orEmpty(),
             text = node.text?.toString().orEmpty(),
-            contentDesc = node.contentDescription?.toString().orEmpty(),
-            hintText = hint,
+            contentDescription = node.contentDescription?.toString().orEmpty(),
+            hint = hint,
             left = rect.left,
             top = rect.top,
             right = rect.right,
@@ -136,8 +136,8 @@ class AagnaAccessibilityService : AccessibilityService() {
             clickable = node.isClickable,
             editable = node.isEditable,
             scrollable = node.isScrollable,
-            password = node.isPassword,
-            visibleToUser = node.isVisibleToUser,
+            isPassword = node.isPassword,
+            visible = node.isVisibleToUser,
             children = children
         )
     }
@@ -185,14 +185,14 @@ class AagnaAccessibilityService : AccessibilityService() {
             repeat(3) {
                 if (cur?.isClickable == true) {
                     if (cur!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        return true to "Tapped #${target.index} ${target.text.take(28)}"
+                        return true to "Tapped #${target.idx} ${target.text.take(28)}"
                     }
                 }
                 cur = cur?.parent
             }
         }
         val ok = tapXy(target.centerX, target.centerY)
-        return ok to "Tapped #${target.index} (${target.centerX},${target.centerY})"
+        return ok to "Tapped #${target.idx} (${target.centerX},${target.centerY})"
     }
 
     suspend fun longPressNodeById(nodeId: Int, durationMs: Long = 650L): Pair<Boolean, String> {
@@ -200,11 +200,11 @@ class AagnaAccessibilityService : AccessibilityService() {
         val live = findLiveNodeForPruned(target)
         if (live != null && live.isLongClickable) {
             if (live.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) {
-                return true to "Long-pressed #${target.index} ${target.text.take(24)}"
+                return true to "Long-pressed #${target.idx} ${target.text.take(24)}"
             }
         }
         val ok = tapXy(target.centerX, target.centerY, durationMs = durationMs)
-        return ok to "Long-pressed #${target.index}"
+        return ok to "Long-pressed #${target.idx}"
     }
 
     suspend fun typeIntoNodeById(nodeId: Int, text: String, submit: Boolean = false): Pair<Boolean, String> {
@@ -237,7 +237,7 @@ class AagnaAccessibilityService : AccessibilityService() {
             delay(120L)
             inputNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
         }
-        return ok to "Typed '${text.take(24)}' into #${target?.index ?: -1}"
+        return ok to "Typed '${text.take(24)}' into #${target?.idx ?: -1}"
     }
 
     suspend fun scrollNodeById(nodeId: Int?, direction: String): Boolean {
@@ -337,7 +337,7 @@ class AagnaAccessibilityService : AccessibilityService() {
         val registry = AppRegistry(this)
         val (ok, _) = registry.launch(packageOrName)
         if (ok) return true
-        val pkg = AppResolver.resolvePackage(this, packageOrName) ?: return false
+        val pkg = AppResolver.resolvePackage(packageOrName, this) ?: return false
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
@@ -399,7 +399,7 @@ class AagnaAccessibilityService : AccessibilityService() {
 
         val screen = readPrunedScreen()
         val candidates = screen.nodes.filter { n ->
-            val blob = "${n.text} ${n.resourceId}".lowercase()
+            val blob = "${n.text} ${n.resIdShort}".lowercase()
             val height = n.bottom - n.top
             val width = n.right - n.left
             n.top >= minY && n.bottom <= maxY &&
