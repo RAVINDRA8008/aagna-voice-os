@@ -188,6 +188,7 @@ class AgentLoopEngine(
     private val onTelemetry: () -> Unit
 ) {
     private val appRegistry = AppRegistry(context.applicationContext)
+    private val intentRouter = MultilingualIntentRouter(okhttp3.OkHttpClient())
 
     @Volatile var pendingHold: PendingSafetyHold? = null
     @Volatile var isPaused: Boolean = false
@@ -218,6 +219,21 @@ class AgentLoopEngine(
                 historyStore.add(SummaryEntry(kind = "Fast OS", title = userGoal.take(64), body = handledMsg, spokenSummary = handledMsg))
                 onSpeak(handledMsg, false)
                 return
+            }
+        }
+
+        // ---- LAYER 0.5: FAST MULTILINGUAL INTENT ROUTER (Telugu/Hindi/Hinglish/Tamil/EN -> Native 1-shot Intent) ----
+        if (config.sarvamApiKey.isNotBlank()) {
+            val intentPlan = intentRouter.classify(config.sarvamApiKey, userGoal)
+            if (intentPlan.action != "ui_agent") {
+                val msg = intentRouter.executeNative(context, intentPlan)
+                if (msg != null) {
+                    completedSteps.add(msg)
+                    emitFast(msg)
+                    historyStore.add(SummaryEntry(kind = "Intent OS", title = userGoal.take(64), body = msg, spokenSummary = msg))
+                    onSpeak(msg, false)
+                    return
+                }
             }
         }
 
