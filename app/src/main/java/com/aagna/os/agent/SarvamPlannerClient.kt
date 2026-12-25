@@ -347,6 +347,8 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
             7. NEVER TAP ADS OR SPONSORED RESULTS:
                - In YouTube, Google, Swiggy, Zomato, Amazon, or Flipkart, ALWAYS ignore any card containing `Sponsored`, `Ad`, `Promoted`, `Visit advertiser`, `Visit site`, `Shop now`, or `Install`.
                - For YouTube ("open YT, search X, play a song"), submit the search first, then ALWAYS tap the FIRST real NON-AD organic video/song result matching the user's query (e.g. "OM"). Verify the video player is open before calling `done`.
+            8. NEVER STOP EARLY AFTER ONLY OPENING AN APP:
+               - If the user says "open WhatsApp and type hi to Mummy" (or any multi-step goal), opening WhatsApp is ONLY Step 1. Keep going: tap Search, type the contact name ("Mummy"), tap the contact chat, tap the message input field, call `type_into_node(id, "hi", submit=false)`, and ONLY THEN stop/ask Safety Gate before tapping Send (or call `done` if the user only asked to type it).
         """.trimIndent()
 
         val memoryBlock = if (workingMemory.isEmpty()) "none"
@@ -386,12 +388,10 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
     ): PlannedAction {
         val payload = buildJsonObject {
             put("model", "sarvam-105b")
-            put("temperature", 0.2)
-            put("max_tokens", if (disableReasoning) 512 else 2048)
+            put("temperature", 0.1)
+            put("max_tokens", if (disableReasoning) 512 else 1024)
             put("parallel_tool_calls", false)
-            if (disableReasoning) {
-                put("reasoning_effort", JsonNull)
-            }
+            put("reasoning_effort", if (disableReasoning) JsonNull else kotlinx.serialization.json.JsonPrimitive("low"))
             put("messages", buildJsonArray {
                 add(buildJsonObject { put("role", "system"); put("content", sysPrompt) })
                 add(buildJsonObject { put("role", "user"); put("content", userPrompt) })

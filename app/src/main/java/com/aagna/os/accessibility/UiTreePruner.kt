@@ -257,6 +257,15 @@ object UiTreePruner {
                 }
             }
 
+            // Hard-drop Sponsored & Ad cards (never let ads reach the planner even when <45 nodes!)
+            // Keep "Skip" / "Skip ad" buttons so Aagna can dismiss pre-roll video ads.
+            if (combinedRaw.isNotEmpty() && RE_AD_NOISE.containsMatchIn(combinedRaw)) {
+                val isSkipBtn = combinedRaw.contains("skip", ignoreCase = true)
+                if (!isSkipBtn) {
+                    continue
+                }
+            }
+
             if (node.children.isNotEmpty()) {
                 val ah = ancestorHoisted || hoistedHere
                 for (i in node.children.indices.reversed()) {
@@ -297,11 +306,6 @@ object UiTreePruner {
                 }
             } else if (w < TINY_ICON_PX && h < TINY_ICON_PX) {
                 score -= 2
-            }
-
-            // Drop/bury Sponsored & Ad cards so the planner taps real organic results instead
-            if (combinedRaw.isNotEmpty() && RE_AD_NOISE.containsMatchIn(combinedRaw)) {
-                score -= 100
             }
 
             val cand = Candidate(score, node, combinedRaw)

@@ -50,7 +50,7 @@ object LocalFastRouter {
     private val TIMER_RE = Regex("""^(?:set\s+(?:a\s+)?)?timer\s+(?:for\s+)?(\d+)\s*(sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours)$""")
     private val ALARM_RE = Regex("""^(?:set\s+(?:an\s+)?)?alarm\s+(?:for\s+|at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$""")
     private val NAV_RE = Regex("""^(?:navigate|directions|route|take\s+me|go)\s+(?:to\s+)?(.+)$""")
-    private val YT_RE = Regex("""^play\s+(.+?)\s+on\s+youtube$""")
+    private val YT_RE = Regex("""^(?:play\s+(.+?)\s+on\s+(?:youtube|yt)|(?:open\s+)?(?:youtube|yt)\s+(?:and\s+)?(?:search(?:\s+for)?|play)\s+(.+?)(?:\s+and\s+play(?:\s+a?\s*songs?|\s+one)?)?)$""")
     private val OPEN_APP_RE = Regex("""^(?:open|launch)\s+([a-z0-9\s]{2,28})$""")
     private val DIAL_RE = Regex("""^(?:dial|call)\s+([a-z0-9+\-\s]{2,26})$""")
 
@@ -120,9 +120,9 @@ object LocalFastRouter {
             }
         }
 
-        // 5. YouTube play
+        // 5. YouTube play / search (also catches "open yt search for X and play songs")
         YT_RE.matchEntire(norm)?.let { m ->
-            val q = m.groupValues[1].trim()
+            val q = (m.groupValues[1].ifBlank { m.groupValues[2] }).trim()
             if (q.length >= 2) return FastRouteHit.PlayYouTube(q)
         }
 
