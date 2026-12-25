@@ -53,6 +53,9 @@ import com.aagna.os.brain.AssistantPersona
 import com.aagna.os.brain.CommitmentStore
 import com.aagna.os.brain.EpisodicMemoryStore
 import com.aagna.os.brain.IntentMode
+import com.aagna.os.brain.KnowsMeGraphStore
+import com.aagna.os.security.PrivacyEgressInterceptor
+import android.content.res.Configuration
 import com.aagna.os.brain.PersonalBrainEngine
 import com.aagna.os.brain.ScreenCopilotEngine
 import com.aagna.os.brain.SmartReplyOption
@@ -99,6 +102,7 @@ class OverlayMascotService : Service() {
     private lateinit var config: AagnaConfig
     private val costTracker = CostTracker()
     private val httpClient = OkHttpClient.Builder()
+        .addInterceptor(PrivacyEgressInterceptor())
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(35, TimeUnit.SECONDS)
         .build()
@@ -119,6 +123,7 @@ class OverlayMascotService : Service() {
     private lateinit var clipboardDetector: ClipboardDetector
     private lateinit var callAutoPill: CallStateAutoPill
     private lateinit var memoryStore: EpisodicMemoryStore
+    private lateinit var knowsMeGraph: KnowsMeGraphStore
     private lateinit var commitmentStore: CommitmentStore
     private lateinit var personalBrain: PersonalBrainEngine
     private lateinit var screenCopilot: ScreenCopilotEngine
@@ -176,8 +181,9 @@ class OverlayMascotService : Service() {
         deviceControls = DeviceControlTools(this)
         clipboardDetector = ClipboardDetector(this)
         memoryStore = EpisodicMemoryStore(this)
+        knowsMeGraph = KnowsMeGraphStore(this)
         commitmentStore = CommitmentStore(this)
-        personalBrain = PersonalBrainEngine(httpClient, memoryStore, commitmentStore)
+        personalBrain = PersonalBrainEngine(httpClient, memoryStore, commitmentStore, knowsMeGraph)
         screenCopilot = ScreenCopilotEngine(httpClient)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         useBlurBehind = LiquidGlassTokens.isCrossWindowBlurAvailable(wm)
@@ -885,6 +891,7 @@ class OverlayMascotService : Service() {
                 )
             )
             captionView?.text = spoken
+            callAutoPill.showPostCallMagicActions(detailed)
             duplex.nextTurnId()
             speakText(spoken, expressive = true)
         }
@@ -1116,7 +1123,7 @@ class OverlayMascotService : Service() {
                 isListening = false
                 return@launch
             }
-            stt.connect(config.sarvamApiKey, scope)
+            stt.connect(config.sarvamApiKey, scope, knowsMeGraph.extractDynamicKeyterms())
             audioEngine.startRecording(scope)
         }
     }
@@ -1155,6 +1162,8 @@ class OverlayMascotService : Service() {
                 captionView?.text = "Thinking..."
                 scope.launch {
                     val persona = AssistantPersona.fromKey(config.personaMode)
+                    var streamedAny = false
+                    audioEngine.prepareForSweetPlayback()
                     val reply = personalBrain.converse(
                         apiKey = config.sarvamApiKey,
                         utterance = goal,
@@ -1162,15 +1171,41 @@ class OverlayMascotService : Service() {
                         persona = persona,
                         userName = config.userDisplayName,
                         personalVaultCtx = vaultStore.getSnapshot().toPlannerContextString(),
-                        unreadNotifSummary = AagnaNotificationListener.formatDigestForSpeech()
+                        unreadNotifSummary = AagnaNotificationListener.formatDigestForSpeech(),
+                        incognitoMode = config.incognitoMode,
+                        onSentenceReady = { sentence ->
+                            if (duplex.isCurrentTurn(tid)) {
+                                streamedAny = true
+                                duplex.setState(DuplexState.SPEAKING)
+                                scope.launch { captionView?.text = sentence }
+                                tts.synthesizeStream(
+                                    apiKey = config.sarvamApiKey,
+                                    text = sentence,
+                                    langCode = langCode,
+                                    speaker = config.resolveSpeaker(langCode),
+                                    turnId = tid,
+                                    isCurrentTurn = duplex::isCurrentTurn,
+                                    onAudioChunk = { audioEngine.writePcm16(it) },
+                                    preset = config.voiceWarmthPreset
+                                )
+                            }
+                        }
                     )
                     if (!duplex.isCurrentTurn(tid)) return@launch
                     val chips = linkedMapOf<String, String>()
                     reply.rememberedFact?.let { chips["Remembered"] = it.take(36) }
                     reply.addedCommitment?.let { chips["Added To-Do"] = it.take(36) }
+                    if (config.incognitoMode) chips["Private"] = "Memory paused"
                     if (chips.isNotEmpty()) renderMemoryChips(chips)
                     captionView?.text = reply.spokenReply
-                    speakText(reply.spokenReply, expressive = true)
+                    if (streamedAny) {
+                        audioEngine.finishPlaybackUtterance()
+                        if (duplex.isCurrentTurn(tid) && duplex.state == DuplexState.SPEAKING) {
+                            duplex.setState(DuplexState.IDLE)
+                        }
+                    } else {
+                        speakText(reply.spokenReply, expressive = true, paceOverride = reply.mood.paceMultiplier)
+                    }
                     if (duplex.isCurrentTurn(tid) && config.handsFreeContinuous && reply.shouldContinueListening && expandedDrawer?.visibility == View.VISIBLE) {
                         delay(350L)
                         if (duplex.isCurrentTurn(tid) && !isListening && !isKeyboardMode) {
@@ -1310,13 +1345,14 @@ class OverlayMascotService : Service() {
         expandDrawer(autoListen = false)
     }
 
-    private suspend fun speakText(text: String, expressive: Boolean) {
+    private suspend fun speakText(text: String, expressive: Boolean, paceOverride: Double? = null) {
         val clean = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
         if (clean.isEmpty()) return
         val tid = duplex.currentTurnId()
         val lang = activeLang
+        audioEngine.prepareForSweetPlayback()
         duplex.setState(DuplexState.SPEAKING)
-        if (expressive) {
+        if (expressive && config.expressiveTtsEnabled) {
             expressiveTts.synthesizeAsync(
                 config = config,
                 text = clean,
@@ -1335,13 +1371,31 @@ class OverlayMascotService : Service() {
                 turnId = tid,
                 isCurrentTurn = duplex::isCurrentTurn,
                 onAudioChunk = { audioEngine.writePcm16(it) },
-                onCaption = { c -> scope.launch { captionView?.text = c } }
+                onCaption = { c -> scope.launch { captionView?.text = c } },
+                preset = config.voiceWarmthPreset,
+                paceOverride = paceOverride
             )
             costTracker.recordTts(clean.length.toLong(), ttfa)
             refreshTelemetry()
         }
+        audioEngine.finishPlaybackUtterance()
         if (duplex.isCurrentTurn(tid) && duplex.state == DuplexState.SPEAKING) {
             duplex.setState(DuplexState.IDLE)
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val rv = rootView ?: return
+        val lp = params ?: return
+        val bounds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            wm.currentWindowMetrics.bounds
+        } else {
+            null
+        }
+        if (bounds != null) {
+            lp.y = lp.y.coerceIn(0, (bounds.height() - 160).coerceAtLeast(0))
+            try { wm.updateViewLayout(rv, lp) } catch (_: IllegalArgumentException) {}
         }
     }
 

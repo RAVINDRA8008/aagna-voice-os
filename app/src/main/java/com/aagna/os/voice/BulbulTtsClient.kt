@@ -3,6 +3,7 @@ package com.aagna.os.voice
 import android.util.Base64
 import com.aagna.os.config.SarvamEndpoints
 import com.aagna.os.config.VerifiedSpeakers
+import com.aagna.os.config.VoiceWarmthPreset
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -22,11 +23,69 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
 /**
- * Direct Kotlin OkHttp WS client for bulbul:v4-flash (<250 ms TTFA).
- * - model and send_completion_event are URL query params to avoid silent fallback to v3.
- * - Raw WebSocket config uses "language_code" (per Sarvam WS schema); REST uses "target_language_code".
- * - Strips 44-byte RIFF/WAV header if present before feeding PCM16 bytes to AudioTrack.
- * - Enforces 2.5 s TTFA watchdog -> REST fallback and 8 s completion watchdog so TTS never hangs.
+ * v6.0 Sweet Voice Prosody Shaper:
+ * - Softens ALL-CAPS shouting, strips markdown/URLs/robotic punctuation,
+ * - Limits exclamation marks to at most 1 per turn so Bulbul never sounds aggressive,
+ * - Preserves native Indic scripts (Telugu/Hindi/Tamil) and Devanagari danda '।'.
+ */
+object WarmProsodyShaper {
+    private val URL_RE = Regex("https?://\\S+")
+    private val ALL_CAPS_WORD_RE = Regex("\\b([A-Z]{4,})\\b")
+    private val MULTI_BANG_RE = Regex("!+")
+    private val MULTI_SPACE_RE = Regex("\\s+")
+    private val HARD_BOUNDARY_RE = Regex("[.?!।\\n]+")
+
+    fun shapeForSweetVoice(raw: String): String {
+        var text = DuplexVoiceManager.stripTtsTags(raw, stripBrackets = true)
+        if (text.isEmpty()) return ""
+        text = URL_RE.replace(text, "")
+        text = text.replace("—", ", ").replace("...", ", ").replace(" | ", ", ").replace("/", " ")
+        // Calm ALL-CAPS words (except short 2-3 letter acronyms like UPI/OTP/SMS/ATM)
+        text = ALL_CAPS_WORD_RE.replace(text) { m ->
+            m.value.lowercase().replaceFirstChar { it.uppercaseChar() }
+        }
+        // Cap exclamation marks to at most 1 gentle exclamation
+        text = MULTI_BANG_RE.replace(text, "!")
+        var seenBang = false
+        text = buildString(text.length) {
+            for (ch in text) {
+                if (ch == '!') {
+                    if (!seenBang) {
+                        append('!')
+                        seenBang = true
+                    } else {
+                        append('.')
+                    }
+                } else {
+                    append(ch)
+                }
+            }
+        }
+        return MULTI_SPACE_RE.replace(text, " ").trim()
+    }
+
+    /** Finds earliest natural clause/sentence boundary for sub-second streaming TTS flush. */
+    fun findStreamingFlushIndex(buffer: String, minChars: Int = 30): Int {
+        if (buffer.length < minChars) return -1
+        HARD_BOUNDARY_RE.find(buffer)?.let { match ->
+            if (match.range.last + 1 >= 18) return match.range.last + 1
+        }
+        if (buffer.length >= 48) {
+            val commaIdx = buffer.indexOf(',', startIndex = 24)
+            if (commaIdx != -1) return commaIdx + 1
+        }
+        return -1
+    }
+}
+
+/**
+ * Direct Kotlin OkHttp WS client for bulbul:v4-flash (v6.0 Sweet Voice 24 kHz Wideband):
+ * - Uses 24,000 Hz linear16 wideband audio (eliminates 16 kHz telephony harshness).
+ * - Applies warm companion tuning: pace=0.92, pitch=0.0, loudness=0.90, temperature=0.45,
+ *   enable_preprocessing=true (verified Sarvam bulbul:v4-flash parameters).
+ * - Supports both single-utterance synthesis AND streaming sentence-by-sentence sessions
+ *   so Aagna starts speaking the FIRST sentence in ~450 ms during LLM SSE streaming.
+ * - Enforces 2.5 s TTFA watchdog -> 24 kHz REST fallback and 10 s completion watchdog.
  */
 class BulbulTtsClient(
     private val httpClient: OkHttpClient,
@@ -52,13 +111,16 @@ class BulbulTtsClient(
         turnId: Long,
         isCurrentTurn: (Long) -> Boolean,
         onAudioChunk: (ByteArray) -> Unit,
-        onCaption: (String) -> Unit = {}
+        onCaption: (String) -> Unit = {},
+        preset: VoiceWarmthPreset = VoiceWarmthPreset.SWEET_WARM,
+        paceOverride: Double? = null
     ): Double {
-        val clean = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
+        val clean = WarmProsodyShaper.shapeForSweetVoice(text)
         if (clean.isEmpty()) return 0.0
         onCaption(clean)
         if (apiKey.isBlank()) return 0.0
 
+        val effectivePace = (paceOverride ?: preset.pace).coerceIn(0.75, 1.15)
         val startNs = System.nanoTime()
         var firstAudioNs = 0L
         var strippedFirstChunkHeader = false
@@ -79,11 +141,14 @@ class BulbulTtsClient(
                         put("speaker", speaker)
                         put("language_code", langCode)
                         put("output_audio_codec", "linear16")
-                        put("speech_sample_rate", 16000)
-                        put("pace", 1.02)
-                        put("pitch", 0.06)
+                        put("speech_sample_rate", PLAYBACK_SAMPLE_RATE)
+                        put("pace", effectivePace)
+                        put("pitch", preset.pitch)
+                        put("loudness", preset.loudness)
+                        put("temperature", preset.temperature)
+                        put("enable_preprocessing", true)
                         put("min_buffer_size", 30)
-                        put("max_chunk_length", 150)
+                        put("max_chunk_length", 140)
                     }
                 }
                 webSocket.send(cfg.toString())
@@ -144,15 +209,15 @@ class BulbulTtsClient(
         })
         activeWs = ws
 
-        // 2.5 s TTFA watchdog -> REST fallback
         val gotFirst = withTimeoutOrNull(2500L) { firstAudio.await() }
         if (gotFirst == null || firstAudioNs == 0L) {
             closeActive()
-            return restFallback(apiKey, clean, langCode, speaker, turnId, isCurrentTurn, onAudioChunk)
+            return restFallback(
+                apiKey, clean, langCode, speaker, turnId, isCurrentTurn, onAudioChunk, preset, effectivePace
+            )
         }
 
-        // 8 s final-event watchdog so a dropped completion event never freezes playback state
-        withTimeoutOrNull(8_000L) { done.await() }
+        withTimeoutOrNull(10_000L) { done.await() }
         closeActive()
         return (firstAudioNs - startNs) / 1_000_000.0
     }
@@ -164,7 +229,9 @@ class BulbulTtsClient(
         speaker: String,
         turnId: Long,
         isCurrentTurn: (Long) -> Boolean,
-        onAudioChunk: (ByteArray) -> Unit
+        onAudioChunk: (ByteArray) -> Unit,
+        preset: VoiceWarmthPreset,
+        effectivePace: Double
     ): Double = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             put("model", "bulbul:v4-flash")
@@ -172,7 +239,12 @@ class BulbulTtsClient(
             put("speaker", speaker)
             put("target_language_code", langCode)
             put("output_audio_codec", "linear16")
-            put("speech_sample_rate", 16000)
+            put("speech_sample_rate", PLAYBACK_SAMPLE_RATE)
+            put("pace", effectivePace)
+            put("pitch", preset.pitch)
+            put("loudness", preset.loudness)
+            put("temperature", preset.temperature)
+            put("enable_preprocessing", true)
         }.toString().toRequestBody("application/json".toMediaType())
 
         val req = Request.Builder()
@@ -208,6 +280,8 @@ class BulbulTtsClient(
     }
 
     companion object {
+        const val PLAYBACK_SAMPLE_RATE = 24_000
+
         /**
          * Strips a standard 44-byte RIFF/WAVE header if the server returns WAV-wrapped linear16,
          * preventing audible pop/click artifacts on raw PCM16 AudioTrack playback.

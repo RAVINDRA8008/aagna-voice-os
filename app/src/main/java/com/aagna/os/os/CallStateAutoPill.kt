@@ -2,6 +2,7 @@ package com.aagna.os.os
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -9,9 +10,11 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
@@ -24,17 +27,13 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.aagna.os.ui.LiquidGlassDrawable
 import com.aagna.os.ui.LiquidGlassTokens
+import java.net.URLEncoder
 
 /**
- * Pillar 2c (Aagna v4.0 Beast Mode) — Smart Call-State Auto-Record Pill:
- * - Listens to active phone call state via API 31+ TelephonyCallback.CallStateListener
- *   (with legacy PhoneStateListener fallback on API 26-30).
- * - When a call goes active (CALL_STATE_OFFHOOK), shows a compact floating 1-tap
- *   "Record Call (Speaker)" Liquid Glass pill.
- * - Tapping it turns on Speakerphone via AudioManager (API 31+ setCommunicationDevice /
- *   pre-31 isSpeakerphoneOn) and starts local WAV recording + Sarvam AI summary on stop,
- *   satisfying Android 15's visible-interaction rule for microphone recording.
- * - Automatically dismisses when the call returns to CALL_STATE_IDLE.
+ * v6.0 Beast Mode — Smart Call-State Auto-Record Pill + Post-Call Magic Action Sheet:
+ * - During active call (CALL_STATE_OFFHOOK), shows 1-tap "Record Call (Speaker)" Liquid Glass pill.
+ * - After call finishes summarizing, morphs the visible overlay into a Post-Call Magic Sheet
+ *   ("WA Recap" | "Calendar" | "Done") — 100% compliant with Android 15 BAL restrictions!
  */
 class CallStateAutoPill(
     private val context: Context,
@@ -82,6 +81,78 @@ class CallStateAutoPill(
         mainHandler.post { hidePill() }
     }
 
+    /**
+     * v6.0 Post-Call Magic Action Sheet: shows 1-tap WA Recap & Calendar Event buttons
+     * inside the visible floating overlay (zero background-activity-launch violation on Android 15).
+     */
+    fun showPostCallMagicActions(summaryText: String) {
+        mainHandler.post {
+            hidePill()
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                y = dp(96)
+            }
+
+            val container = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = LiquidGlassDrawable(
+                    cornerRadiusPx = dp(22).toFloat(),
+                    fillColor = LiquidGlassTokens.GLASS_FILL_PILL,
+                    tintRimColor = LiquidGlassTokens.WARM_PEACH,
+                    strokeWidthPx = dp(1).toFloat().coerceAtLeast(1.5f),
+                    enableNoiseGrain = false
+                )
+                setPadding(dp(10), dp(6), dp(8), dp(6))
+            }
+
+            val waBtn = magicBtn("WA Recap", LiquidGlassTokens.STATUS_OK) {
+                val encoded = URLEncoder.encode(summaryText.take(360), "UTF-8")
+                val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded")).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try { context.startActivity(waIntent) } catch (_: Exception) {}
+                hidePill()
+            }
+            val calBtn = magicBtn("Add Event", LiquidGlassTokens.WARM_PEACH) {
+                val calIntent = Intent(Intent.ACTION_INSERT).apply {
+                    data = CalendarContract.Events.CONTENT_URI
+                    putExtra(CalendarContract.Events.TITLE, "Call Follow-Up")
+                    putExtra(CalendarContract.Events.DESCRIPTION, summaryText.take(400))
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                try { context.startActivity(calIntent) } catch (_: Exception) {}
+                hidePill()
+            }
+            val closeBtn = magicBtn("Done", LiquidGlassTokens.TEXT_SECONDARY) { hidePill() }
+
+            container.addView(waBtn)
+            container.addView(calBtn)
+            container.addView(closeBtn)
+            pillView = container
+            try { wm.addView(container, lp) } catch (_: Exception) { pillView = null }
+            mainHandler.postDelayed({ hidePill() }, 18_000L)
+        }
+    }
+
+    private fun magicBtn(label: String, color: Int, onClick: () -> Unit): Button = Button(context).apply {
+        text = label
+        isAllCaps = false
+        textSize = 12f
+        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        stateListAnimator = null
+        setTextColor(color)
+        setBackgroundColor(Color.TRANSPARENT)
+        setPadding(dp(8), 0, dp(8), 0)
+        setOnClickListener { onClick() }
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
     private fun registerApi31Callback(manager: TelephonyManager) {
         val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
@@ -113,8 +184,9 @@ class CallStateAutoPill(
                     if (isRecordingCall) {
                         isRecordingCall = false
                         onStopCallRecording()
+                    } else {
+                        hidePill()
                     }
-                    hidePill()
                 }
             }
         }

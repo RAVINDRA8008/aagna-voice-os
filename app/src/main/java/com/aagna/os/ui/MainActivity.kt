@@ -37,6 +37,10 @@ import com.aagna.os.brain.AssistantPersona
 import com.aagna.os.brain.CommitmentItem
 import com.aagna.os.brain.CommitmentStore
 import com.aagna.os.brain.EpisodicMemoryStore
+import com.aagna.os.brain.KnowsMeGraphStore
+import com.aagna.os.config.VerifiedSpeakers
+import com.aagna.os.config.VoiceWarmthPreset
+import java.util.Calendar
 import com.aagna.os.config.AagnaConfig
 import com.aagna.os.os.AagnaNotificationListener
 import com.aagna.os.os.SavedPlace
@@ -66,6 +70,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var historyStore: SummaryHistoryStore
     private lateinit var vaultStore: UserVaultStore
     private lateinit var memoryStore: EpisodicMemoryStore
+    private lateinit var knowsMeGraph: KnowsMeGraphStore
+    private lateinit var incognitoBtn: Button
+    private lateinit var greetingTitle: TextView
     private lateinit var commitmentStore: CommitmentStore
 
     private lateinit var heroMascot: MascotCanvasView
@@ -111,7 +118,13 @@ class MainActivity : AppCompatActivity() {
         historyStore = SummaryHistoryStore(this)
         vaultStore = UserVaultStore(this)
         memoryStore = EpisodicMemoryStore(this)
+        knowsMeGraph = KnowsMeGraphStore(this)
         commitmentStore = CommitmentStore(this)
+        if (!config.onboardingCompletedV6) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+            finish()
+            return
+        }
 
         window.statusBarColor = LiquidGlassTokens.SURFACE_BG
         window.navigationBarColor = LiquidGlassTokens.SURFACE_BG
@@ -137,18 +150,26 @@ class MainActivity : AppCompatActivity() {
         }
         hero.addView(heroMascot)
 
-        val title = TextView(this).apply {
-            text = "Aagna OS"
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val timeGreet = when (hour) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..20 -> "Good evening"
+            else -> "Good night"
+        }
+        val who = config.userDisplayName.ifBlank { knowsMeGraph.load().identity.displayName }
+        greetingTitle = TextView(this).apply {
+            text = if (who.isNotBlank()) "$timeGreet, $who" else "Aagna OS"
             setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 34f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = -0.025f
             setPadding(0, dp(6), 0, dp(2))
         }
-        hero.addView(title)
+        hero.addView(greetingTitle)
 
         val subtitle = TextView(this).apply {
-            text = "v5.0 Personal AI OS · Companion Brain, Memory & Full Phone Control"
+            text = "v6.0 Sweet Voice · Deep Knows-Me Memory · Private & Beast Mode"
             setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
             textSize = 13.5f
             gravity = Gravity.CENTER
@@ -188,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(launchBtn)
 
         testVoiceBtn = Button(this).apply {
-            text = "Test Aagna Voice"
+            text = "Preview Sweet Voice (24 kHz)"
             isAllCaps = false
             setTextColor(LiquidGlassTokens.ACCENT_CORE)
             textSize = 15f
@@ -244,6 +265,62 @@ class MainActivity : AppCompatActivity() {
             }
         }
         personaCard.addView(handsFreeBtn)
+
+        incognitoBtn = Button(this).apply {
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                config.incognitoMode = !config.incognitoMode
+                refreshPersonaUi()
+            }
+        }
+        personaCard.addView(incognitoBtn)
+
+        val voicePresetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+        VoiceWarmthPreset.values().forEach { vp ->
+            voicePresetRow.addView(Button(this).apply {
+                text = vp.label.substringBefore(" ")
+                isAllCaps = false
+                textSize = 11.5f
+                stateListAnimator = null
+                val isSel = config.voiceWarmthPreset == vp
+                setTextColor(if (isSel) Color.parseColor("#2B1810") else LiquidGlassTokens.TEXT_SECONDARY)
+                background = pillDrawable(if (isSel) "#FFBEA3" else "#1E2638", 99)
+                layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(4) }
+                setOnClickListener {
+                    config.voiceWarmthPreset = vp
+                    Toast.makeText(this@MainActivity, "Voice set to ${vp.label}", Toast.LENGTH_SHORT).show()
+                    playVoiceGreeting()
+                }
+            })
+        }
+        personaCard.addView(voicePresetRow)
+
+        val rerunBtn = Button(this).apply {
+            text = "Customize Name, Language & Sweet Voice"
+            isAllCaps = false
+            textSize = 12.5f
+            stateListAnimator = null
+            setTextColor(LiquidGlassTokens.WARM_PEACH)
+            background = pillDrawable("#1E2638", 12)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(36)
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, OnboardingActivity::class.java))
+            }
+        }
+        personaCard.addView(rerunBtn)
         root.addView(personaCard)
 
         // Section: Today's Commitments & Follow-Ups
@@ -287,6 +364,7 @@ class MainActivity : AppCompatActivity() {
                 val txt = memInput.text.toString().trim()
                 if (txt.isNotEmpty()) {
                     memoryStore.remember("general", txt)
+                    knowsMeGraph.distillFromUtteranceFast(txt, false) ?: knowsMeGraph.addEpisode(txt, explicitUser = true)
                     memInput.setText("")
                     refreshMemoriesUi()
                 }
@@ -571,6 +649,10 @@ class MainActivity : AppCompatActivity() {
         handsFreeBtn.text = if (hf) "Hands-Free Continuous Talk: ON" else "Hands-Free Continuous Talk: OFF"
         handsFreeBtn.setTextColor(if (hf) LiquidGlassTokens.STATUS_OK else LiquidGlassTokens.TEXT_SECONDARY)
         handsFreeBtn.background = pillDrawable(if (hf) "#1E34D399" else "#1E2638", 12)
+        val incog = config.incognitoMode
+        incognitoBtn.text = if (incog) "Private Voice Mode: ON (Memory Paused)" else "Private Voice Mode: OFF (Learning Active)"
+        incognitoBtn.setTextColor(if (incog) LiquidGlassTokens.STATUS_WARN else LiquidGlassTokens.TEXT_SECONDARY)
+        incognitoBtn.background = pillDrawable(if (incog) "#26FBD38D" else "#1E2638", 12)
     }
 
     private fun refreshCommitmentsUi() {

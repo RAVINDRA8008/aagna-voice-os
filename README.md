@@ -1,28 +1,49 @@
-# Aagna Personal AI OS v5.0 (Beast Mode) — Standalone Android APK
+# Aagna Personal AI OS v6.0 ("Sweet Voice + Knows Me + Beast Mode")
 
-Not just an automation bot — **Aagna v5.0** is a **living, deeply personal AI assistant + full Android OS powerhouse** (`minSdk 26`, `targetSdk 35`) powered by **Sarvam AI** (`saaras:v4`, `bulbul:v4-flash`, `sarvam-105b`, `deepseekv4.1-flash-1214` / `glm5.3-flash` vision fallback, and Prism Safety Gate). Runs 100% standalone on your phone with zero laptop, USB/ADB, or external server.
+100% standalone, non-root Android Kotlin APK (`minSdk 26`, `targetSdk 35`) powered by Sarvam AI — engineered to feel like a warm, sweet-voiced, deeply personal companion that genuinely knows you and operates your entire phone safely.
 
-## What Makes v5.0 a True Personal Assistant (Beast Mode)
+## What's New in v6.0
 
-1. **Dual-Mode Personal Companion Brain (`PersonalBrainEngine.kt`)**
-   - Automatically distinguishes natural conversation (*venting, brainstorming, interview prep, advice, memory recall, drafting*) from phone actions — so you can talk to Aagna like a real human partner without it awkwardly opening apps.
-   - **3 Selectable Personalities**: **Companion** (warm best friend, natural English/Telugu/Hindi/Tamil code-mix), **Chief of Staff** (proactive, tactical, zero fluff), and **Study & Build Coach** (sharp technical mentor).
-   - **Hands-Free Continuous Conversation**: automatically re-opens listening after spoken replies (with instant barge-in) for effortless back-and-forth voice talk.
-2. **Encrypted Long-Term Episodic Memory & Today's Commitments (`EpisodicMemoryStore`, `CommitmentStore`)**
-   - Remembers your people, habits, deadlines, and projects across days — automatically captures `[REMEMBER]` facts and `[TODO]` commitments from voice chats and recorded calls/meetings.
-   - Interactive **Today's Commitments & Follow-Ups** checklist in the app with 1-tap **Do It** (hands the task directly to Aagna) and **Done** buttons.
-3. **Ambient Screen Copilot & 1-Tap Smart Reply (`ScreenCopilotEngine.kt`)**
-   - Tap **Reply** in the floating Liquid Glass capsule (or ask *"What should I reply?"* / *"Is this a good deal?"*) over any WhatsApp, SMS, Gmail, Instagram, or shopping screen to get instant advice + **3 tailored 1-tap reply chips** (*Warm / Direct / Short*) typed directly into the chat field.
-4. **All v4.0 Beast Mode OS Superpowers Included**
-   - **Sub-15ms Local Fast-Router & Hardware Controls** (torch, volume, ringer, media, lock screen, screenshot, shades, timers, alarms, dialer, YouTube, app launch — ₹0.00 cost).
-   - **On-Demand Vision Fallback** (API 30+ `takeScreenshot` + `deepseekv4.1-flash-1214` / `glm5.3-flash` + 64-bit `dHash` verification).
-   - **Proactive OS Triggers**: Quick Settings Tile (API 34+ `PendingIntent`), Notification Digest + Direct Background `RemoteInput` Reply (OTPs/bank alerts filtered locally), and **Smart Call-State Auto-Record Pill**.
-   - **Personal Context Vault, 1-Tap Voice Routines** (`Morning Brief`, `Driving Mode`, `Focus Mode`, `Heading Home`), and **Smart Clipboard Action Chips**.
+1. **Sweet, Warm 24 kHz Wideband Voice (`BulbulTtsClient`, `VoiceAudioEngine`, `AagnaConfig`)**
+   - Upgraded TTS from harsh 16 kHz telephony routing (`MODE_IN_COMMUNICATION`) to **24 kHz wideband `USAGE_MEDIA` + `MODE_NORMAL`** playback.
+   - Added pure-Kotlin **`WarmthDspProcessor`**: `-1.4 dB` gain trim (`0.85x`), `tanh` soft-limiter knee above `±0.70`, **15 ms raised-cosine (Hann) fade-in**, odd-byte framing carry-over, and 40 ms silence tail padding.
+   - Switched defaults to verified warm companion/conversation personas (`aparna_en_companion`, `roopa_hi_companion`, `kavitha_te_conversation`, `pooja_te_conversation`) with 4 selectable warmth presets (`Sweet & Warm` default: `pace=0.92`, `pitch=0.0`, `loudness=0.90`, `temperature=0.45`, `enable_preprocessing=true`).
+   - Added **`WarmProsodyShaper`** to calm ALL-CAPS shouting, strip robotic punctuation, and keep native Indic scripts clean.
 
-## Build the APK in 1 Command
+2. **"Knows Me Engine" — 5-Layer Encrypted On-Device Personal Memory (`KnowsMeGraph.kt`)**
+   - Stores **Core Identity**, **Inner Circle People Graph** (e.g. Amma, roommate, notes, aliases), **Active Goals & Deadlines**, **Preferences & Habits** (including `STRICT_AVOID` allergy protection), and **Episodic Moments** with exponential recency decay + **90-day Forgotten Tombstones**.
+   - **Token-Budgeted `< 550` Char Relevance Injector**: ranks memories per turn (`0.45*Relevance + 0.25*Importance + 0.15*Decay + 0.15*Urgency + SafetyBoost`).
+   - Local zero-hallucination `"What do you know about me?"` summary + 1-tap Forget + **Private / Incognito Voice Mode**.
+
+3. **Sub-1.2s Streaming Voice Latency & Mood-Aware Empathy (`PersonalBrainEngine.kt`, `SaarasSttClient.kt`)**
+   - Uses `sarvam-105b-conversations` with **SSE streaming (`stream: true`)** feeding sentences into `bulbul:v4-flash` as soon as clause 1 completes.
+   - Tightened `saaras:v4` VAD (`silence_duration_ms=480`) + dynamic People Graph `keyterms` + epoch-guarded WebSocket reconnects.
+   - **MoodDetector** (`HURRY`, `STRESS`, `FATIGUE`, `EXCITEMENT`, `NEUTRAL`) calibrates reply length, warmth, and voice pace automatically, plus India `Tele-MANAS 14416` crisis safety support.
+
+4. **Security, Privacy & Prompt-Injection Firewall (`PrivacyFirewall.kt`)**
+   - **`PrivacyRedactor`**: local Verhoeff-validated Aadhaar, Luhn-validated payment cards, PAN, CVV, OTP, UPI PIN, and password redaction + Indian banking/UPI package blocklist.
+   - **`PrivacyEgressInterceptor`**: OkHttp pre-egress chokepoint scrubbing secrets before any byte leaves the phone.
+   - **`PromptInjectionFirewall`**: CSPRNG nonce `<untrusted_data_{NONCE} executable="false">` isolation + quarantine for malicious incoming WhatsApp/SMS/screen text.
+
+5. **Beast Mode OS Integrations & Warm UI/UX Polish**
+   - **30-Second "Get to Know Me" Onboarding (`OnboardingActivity.kt`)**: 5 zero-scroll steps with live 24 kHz Sweet Voice preview.
+   - **Universal Share-to-Aagna & `"Ask Aagna"` Text-Selection Menu (`ShareToAagnaActivity.kt`)**: highlight text in Chrome, WhatsApp, Gmail, or PDFs -> tap **Ask Aagna** -> Summarize, Reply, Explain, Save, or Replace-in-Place.
+   - **Post-Call Magic Action Sheet (`CallStateAutoPill.kt`)**: Android 15 BAL-safe 1-tap `WA Recap` and `Add Event` right after call summaries.
+   - Warm Peach / Lavender / Gentle Cyan Liquid Glass companion palette + rotation-safe overlay re-anchor.
+
+## Build the APK Locally (1 Command)
+
+> Requires Android Studio / Android SDK 35 + JDK 17.
 
 ```powershell
 .\gradlew.bat testDebugUnitTest assembleDebug
 ```
 
-Output APK: `app\build\outputs\apk\debug\app-debug.apk` (or push to GitHub to auto-build via `.github/workflows/build-apk.yml`).
+Output APK: `app/build/outputs/apk/debug/app-debug.apk`
+
+Install on connected phone:
+```powershell
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Or push to GitHub to trigger `.github/workflows/build-apk.yml` for an automatic cloud APK artifact.

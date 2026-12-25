@@ -92,6 +92,50 @@
             </intent-filter>
         </activity>
 
+        <!-- v6.0 30-Second Interactive "Get to Know Me" Onboarding -->
+        <activity
+            android:name=".ui.OnboardingActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- v6.0 Beast Mode: Universal Share-to-Aagna + "Ask Aagna" Text-Selection Menu -->
+        <activity
+            android:name=".ui.ShareToAagnaActivity"
+            android:exported="true"
+            android:label="Ask Aagna"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".ui.OverlayMascotService"
             android:exported="false"
@@ -114,7 +158,7 @@
                 android:resource="@xml/aagna_accessibility_config" />
         </service>
 
-        <!-- v4.0 Beast Mode: 1-tap Quick Settings Tile from anywhere -->
+        <!-- 1-tap Quick Settings Tile from anywhere -->
         <service
             android:name=".os.AagnaQuickTileService"
             android:exported="true"
@@ -129,7 +173,7 @@
                 android:value="true" />
         </service>
 
-        <!-- v4.0 Beast Mode: Notification Intelligence & Direct Background Reply -->
+        <!-- Notification Intelligence & Direct Background Reply -->
         <service
             android:name=".os.AagnaNotificationListener"
             android:exported="true"

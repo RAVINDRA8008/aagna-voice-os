@@ -78,7 +78,8 @@ class ExpressiveTtsClient(
         onAudioChunk: (ByteArray) -> Unit,
         onCaption: (String) -> Unit = {}
     ): String {
-        val speaker = VerifiedSpeakers.expressiveSpeakerFor(langCode)
+        val speaker = config.resolveSpeaker(langCode)
+        val preset = config.voiceWarmthPreset
         val captionText = DuplexVoiceManager.stripTtsTags(text, stripBrackets = true)
         if (!config.expressiveTtsEnabled) {
             fallbackTts.synthesizeStream(
@@ -89,7 +90,8 @@ class ExpressiveTtsClient(
                 turnId = turnId,
                 isCurrentTurn = isCurrentTurn,
                 onAudioChunk = onAudioChunk,
-                onCaption = onCaption
+                onCaption = onCaption,
+                preset = preset
             )
             return "bulbul_fallback"
         }
@@ -106,10 +108,11 @@ class ExpressiveTtsClient(
                         put("text", chunk)
                         put("speaker", speaker)
                         put("language_code", langCode)
-                        put("pace", 1.02)
-                        put("pitch", 0.08)
+                        put("pace", preset.pace)
+                        put("pitch", preset.pitch)
+                        put("loudness", preset.loudness)
                         put("output_audio_codec", "linear16")
-                        put("speech_sample_rate", 16000)
+                        put("speech_sample_rate", BulbulTtsClient.PLAYBACK_SAMPLE_RATE)
                     }.toString().toRequestBody("application/json".toMediaType())
 
                     val req = Request.Builder()
@@ -151,7 +154,8 @@ class ExpressiveTtsClient(
                 turnId = turnId,
                 isCurrentTurn = isCurrentTurn,
                 onAudioChunk = onAudioChunk,
-                onCaption = onCaption
+                onCaption = onCaption,
+                preset = preset
             )
             return "bulbul_fallback"
         }

@@ -14,37 +14,122 @@ object SarvamEndpoints {
     const val PRISM_URL = "https://api.sarvam.ai/v2/systemone"
 }
 
+/**
+ * v6.0 Sweet Voice Tuning Presets for bulbul:v4-flash:
+ * Eliminates harsh/clipped telephony audio by using warm, unhurried pace,
+ * neutral/warm pitch, gentle loudness, and low-jitter temperature.
+ */
+enum class VoiceWarmthPreset(
+    val key: String,
+    val label: String,
+    val subtitle: String,
+    val pace: Double,
+    val pitch: Double,
+    val loudness: Double,
+    val temperature: Double
+) {
+    SWEET_WARM(
+        key = "SWEET_WARM",
+        label = "Sweet & Warm",
+        subtitle = "Soft, gentle, unhurried companion",
+        pace = 0.92,
+        pitch = 0.0,
+        loudness = 0.90,
+        temperature = 0.45
+    ),
+    CALM_SOFT(
+        key = "CALM_SOFT",
+        label = "Calm & Soothing",
+        subtitle = "Extra-gentle low-pitched warmth",
+        pace = 0.88,
+        pitch = -0.04,
+        loudness = 0.86,
+        temperature = 0.40
+    ),
+    BRIGHT_FRIENDLY(
+        key = "BRIGHT_FRIENDLY",
+        label = "Bright & Friendly",
+        subtitle = "Warm upbeat everyday energy",
+        pace = 0.97,
+        pitch = 0.02,
+        loudness = 0.92,
+        temperature = 0.50
+    ),
+    CRISP_DIRECT(
+        key = "CRISP_DIRECT",
+        label = "Crisp & Clear",
+        subtitle = "Balanced clear pace when busy",
+        pace = 1.02,
+        pitch = 0.0,
+        loudness = 0.94,
+        temperature = 0.45
+    );
+
+    companion object {
+        fun fromKey(key: String?): VoiceWarmthPreset =
+            values().firstOrNull { it.key.equals(key, ignoreCase = true) } ?: SWEET_WARM
+    }
+}
+
+data class SpeakerOption(
+    val id: String,
+    val displayName: String,
+    val vibe: String,
+    val langCode: String
+)
+
 object VerifiedSpeakers {
+    /**
+     * Verified sweetest bulbul:v4-flash companion & conversation personas.
+     * Switched Telugu default from narration -> kavitha_te_conversation for natural warmth.
+     */
     val DEFAULT_BY_LANG: Map<String, String> = mapOf(
         "en-IN" to "aparna_en_companion",
         "hi-IN" to "roopa_hi_companion",
-        "te-IN" to "kavitha_te_narration",
+        "te-IN" to "kavitha_te_conversation",
         "ta-IN" to "gokul_ta_narration"
     )
 
-    val ALL_BY_LANG: Map<String, List<String>> = mapOf(
-        "en-IN" to listOf("aparna_en_companion"),
-        "hi-IN" to listOf("roopa_hi_companion", "shubh_enhi_companion"),
-        "te-IN" to listOf("kavitha_te_narration", "tarun_te_narration"),
-        "ta-IN" to listOf("gokul_ta_narration")
+    val SPEAKER_OPTIONS_BY_LANG: Map<String, List<SpeakerOption>> = mapOf(
+        "en-IN" to listOf(
+            SpeakerOption("aparna_en_companion", "Aparna", "Warm & gentle companion", "en-IN"),
+            SpeakerOption("sanchita_en_companion", "Sanchita", "Soft & friendly tone", "en-IN"),
+            SpeakerOption("ishita_enhi_companion", "Ishita", "Intimate, slow & expressive", "en-IN"),
+            SpeakerOption("shubh_enhi_banking", "Shubh", "Warm soft-spoken male", "en-IN")
+        ),
+        "hi-IN" to listOf(
+            SpeakerOption("roopa_hi_companion", "Roopa", "Soothing & soft-spoken", "hi-IN"),
+            SpeakerOption("ritu_hi_customer_warm", "Ritu", "Warm conversational", "hi-IN"),
+            SpeakerOption("aparna_hi_customer", "Aparna", "Friendly & clear", "hi-IN"),
+            SpeakerOption("shubh_hi_ecomm", "Shubh", "Calm soft male", "hi-IN")
+        ),
+        "te-IN" to listOf(
+            SpeakerOption("kavitha_te_conversation", "Kavitha", "Warm natural Telugu", "te-IN"),
+            SpeakerOption("pooja_te_conversation", "Pooja", "Sweet friendly Telugu", "te-IN"),
+            SpeakerOption("kavitha_te_narration", "Kavitha Classic", "Clear storytelling", "te-IN")
+        ),
+        "ta-IN" to listOf(
+            SpeakerOption("gokul_ta_narration", "Gokul", "Steady Tamil voice", "ta-IN")
+        )
     )
 
-    val EXPRESSIVE_SAFE_BY_LANG: Map<String, String> = mapOf(
-        "en-IN" to "aparna_en_companion",
-        "hi-IN" to "roopa_hi_companion",
-        "te-IN" to "kavitha_te_narration",
-        "ta-IN" to "gokul_ta_narration"
-    )
+    val ALL_BY_LANG: Map<String, List<String>> =
+        SPEAKER_OPTIONS_BY_LANG.mapValues { (_, list) -> list.map { it.id } }
+
+    val EXPRESSIVE_SAFE_BY_LANG: Map<String, String> = DEFAULT_BY_LANG
 
     val INDIC_LANGS: Set<String> = setOf("hi-IN", "te-IN", "ta-IN")
 
     val DEFAULT_KEYTERMS: List<String> = listOf(
-        "Swiggy", "Zomato", "Blinkit", "Zepto", "Uber", "Ola",
-        "WhatsApp", "PhonePe", "Paytm", "GPay", "UPI", "Aadhaar", "Amma", "Secunderabad"
+        "Aagna", "Swiggy", "Zomato", "Blinkit", "Zepto", "Uber", "Ola", "Rapido",
+        "WhatsApp", "PhonePe", "Paytm", "GPay", "UPI", "Amma", "Nanna", "Secunderabad", "Hyderabad"
     )
 
     fun speakerFor(langCode: String): String =
         DEFAULT_BY_LANG[langCode] ?: DEFAULT_BY_LANG.getValue("en-IN")
+
+    fun optionsFor(langCode: String): List<SpeakerOption> =
+        SPEAKER_OPTIONS_BY_LANG[langCode] ?: SPEAKER_OPTIONS_BY_LANG.getValue("en-IN")
 
     fun expressiveSpeakerFor(langCode: String): String =
         EXPRESSIVE_SAFE_BY_LANG[langCode] ?: EXPRESSIVE_SAFE_BY_LANG.getValue("en-IN")
@@ -90,13 +175,18 @@ class AagnaConfig(context: Context) {
         set(value) = prefs.edit().putString(KEY_API_KEY, value.trim()).apply()
 
     var defaultLang: String
-        get() = prefs.getString(KEY_LANG, "te-IN") ?: "te-IN"
+        get() = prefs.getString(KEY_LANG, "en-IN") ?: "en-IN"
         set(value) = prefs.edit().putString(KEY_LANG, value).apply()
 
     var defaultSpeaker: String
         get() = prefs.getString(KEY_SPEAKER, VerifiedSpeakers.speakerFor(defaultLang))
             ?: VerifiedSpeakers.speakerFor(defaultLang)
         set(value) = prefs.edit().putString(KEY_SPEAKER, value).apply()
+
+    /** v6.0 Sweet Voice Warmth Preset (default: SWEET_WARM). */
+    var voiceWarmthPreset: VoiceWarmthPreset
+        get() = VoiceWarmthPreset.fromKey(prefs.getString(KEY_VOICE_PRESET, VoiceWarmthPreset.SWEET_WARM.key))
+        set(value) = prefs.edit().putString(KEY_VOICE_PRESET, value.key).apply()
 
     /** Optional NDA-safe custom model ID for Sarvam's latest TTS model (empty on public builds). */
     var customExpressiveTtsModel: String
@@ -106,20 +196,38 @@ class AagnaConfig(context: Context) {
         }
         set(value) = prefs.edit().putString(KEY_EXPRESSIVE_MODEL, value.trim()).apply()
 
-    /** v5.0 Persona mode: COMPANION | CHIEF_OF_STAFF | COACH */
+    /** Persona mode: COMPANION | CHIEF_OF_STAFF | COACH */
     var personaMode: String
         get() = prefs.getString(KEY_PERSONA, "COMPANION") ?: "COMPANION"
         set(value) = prefs.edit().putString(KEY_PERSONA, value).apply()
 
-    /** v5.0 Hands-Free Continuous Conversation: auto-reopens mic after conversational replies. */
+    /** Hands-Free Continuous Conversation: auto-reopens mic after conversational replies. */
     var handsFreeContinuous: Boolean
         get() = prefs.getBoolean(KEY_HANDS_FREE, true)
         set(value) = prefs.edit().putBoolean(KEY_HANDS_FREE, value).apply()
 
-    /** v5.0 Optional preferred name so Aagna greets and addresses you personally. */
+    /** v6.0 Private / Incognito Voice Mode: pauses all memory saving & background ingestion. */
+    var incognitoMode: Boolean
+        get() = prefs.getBoolean(KEY_INCOGNITO, false)
+        set(value) = prefs.edit().putBoolean(KEY_INCOGNITO, value).apply()
+
+    /** v6.0 One-shot "Get to Know Me" onboarding completion flag. */
+    var onboardingCompletedV6: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_V6, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_V6, value).apply()
+
+    /** Preferred name so Aagna greets and addresses you warmly. */
     var userDisplayName: String
         get() = prefs.getString(KEY_USER_NAME, "") ?: ""
         set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim()).apply()
+
+    var wakeWindow: String
+        get() = prefs.getString(KEY_WAKE_WINDOW, "07:00") ?: "07:00"
+        set(value) = prefs.edit().putString(KEY_WAKE_WINDOW, value.trim()).apply()
+
+    var sleepWindow: String
+        get() = prefs.getString(KEY_SLEEP_WINDOW, "23:00") ?: "23:00"
+        set(value) = prefs.edit().putString(KEY_SLEEP_WINDOW, value.trim()).apply()
 
     val expressiveTtsEnabled: Boolean
         get() = customExpressiveTtsModel.isNotBlank() && sarvamApiKey.isNotBlank()
@@ -156,9 +264,14 @@ class AagnaConfig(context: Context) {
         private const val KEY_API_KEY = "sarvam_api_key"
         private const val KEY_LANG = "default_lang"
         private const val KEY_SPEAKER = "default_speaker"
+        private const val KEY_VOICE_PRESET = "voice_warmth_preset_v6"
         private const val KEY_EXPRESSIVE_MODEL = "custom_expressive_tts_model"
         private const val KEY_PERSONA = "persona_mode_v5"
         private const val KEY_HANDS_FREE = "hands_free_continuous_v5"
+        private const val KEY_INCOGNITO = "incognito_mode_v6"
+        private const val KEY_ONBOARDING_V6 = "onboarding_completed_v6"
         private const val KEY_USER_NAME = "user_display_name_v5"
+        private const val KEY_WAKE_WINDOW = "wake_window_v6"
+        private const val KEY_SLEEP_WINDOW = "sleep_window_v6"
     }
 }
