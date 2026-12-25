@@ -239,6 +239,22 @@ class AagnaConfig(context: Context) {
         get() = prefs.getString(KEY_SLEEP_WINDOW, "23:00") ?: "23:00"
         set(value) = prefs.edit().putString(KEY_SLEEP_WINDOW, value.trim()).apply()
 
+    // Official Mobilerun Portal local pairing settings (127.0.0.1 only, zero cloud)
+    var portalHttpPort: Int
+        get() = prefs.getInt(KEY_PORTAL_HTTP_PORT, 8080)
+        set(value) = prefs.edit().putInt(KEY_PORTAL_HTTP_PORT, value).apply()
+
+    var portalWsPort: Int
+        get() = prefs.getInt(KEY_PORTAL_WS_PORT, 8081)
+        set(value) = prefs.edit().putInt(KEY_PORTAL_WS_PORT, value).apply()
+
+    var portalAuthToken: String
+        get() = prefs.getString(KEY_PORTAL_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_PORTAL_TOKEN, value.trim()).apply()
+
+    val isPortalConfigured: Boolean
+        get() = portalAuthToken.isNotBlank()
+
     val expressiveTtsEnabled: Boolean
         get() = customExpressiveTtsModel.isNotBlank() && sarvamApiKey.isNotBlank()
 
@@ -285,5 +301,8 @@ class AagnaConfig(context: Context) {
         private const val KEY_USER_NAME = "user_display_name_v5"
         private const val KEY_WAKE_WINDOW = "wake_window_v6"
         private const val KEY_SLEEP_WINDOW = "sleep_window_v6"
+        private const val KEY_PORTAL_HTTP_PORT = "mobilerun_portal_http_port"
+        private const val KEY_PORTAL_WS_PORT = "mobilerun_portal_ws_port"
+        private const val KEY_PORTAL_TOKEN = "mobilerun_portal_auth_token"
     }
 }

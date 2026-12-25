@@ -1,0 +1,13 @@
+# Official droidrun/mobilerun local CLI config wired to 100% Sarvam AI (zero cloud)
+llm:
+  provider: openai
+  api_base: https://api.sarvam.ai/v2
+  model: sarvam-105b
+  api_key: ${SARVAM_API_KEY}
+  temperature: 0.1
+
+device:
+  platform: android
+  backend: local-android-adb
+  portal_mode: required
+  cloud: false

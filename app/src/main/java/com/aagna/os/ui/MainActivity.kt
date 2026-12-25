@@ -557,6 +557,105 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(historyContainer)
 
+        // Section: Official Mobilerun Portal Pairing (127.0.0.1:8080/8081, zero cloud)
+        root.addView(groupHeader("MOBILERUN PORTAL (LOCAL)"))
+        val portalCard = insetGroupCard()
+        val portalInstalled = com.aagna.os.portal.MobilerunPortalClient.isPortalInstalled(this)
+        val portalStatus = TextView(this).apply {
+            text = when {
+                !portalInstalled -> "Not installed — tap below to download official APK"
+                config.isPortalConfigured -> "Installed • Token saved (tap Test Connection)"
+                else -> "Installed • Enable local servers & paste auth token"
+            }
+            setTextColor(Color.parseColor(if (portalInstalled && config.isPortalConfigured) "#5EEAD4" else "#FBD38D"))
+            textSize = 13f
+            setPadding(0, 0, 0, dp(8))
+        }
+        portalCard.addView(portalStatus)
+
+        val portalChecklist = TextView(this).apply {
+            text = "1. Enable Mobilerun Portal Accessibility\n2. Enable Mobilerun Keyboard (100% reliable typing)\n3. Enable Local HTTP (8080) & WS (8081) and copy Auth Token"
+            setTextColor(Color.parseColor("#B8B2C2"))
+            textSize = 12f
+            setPadding(0, 0, 0, dp(8))
+        }
+        portalCard.addView(portalChecklist)
+
+        val portalBtnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val dlOrOpenBtn = Button(this).apply {
+            text = if (portalInstalled) "Open Portal" else "Download Portal APK"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = pillDrawable("#0A84FF", 12)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f).apply { marginEnd = dp(6) }
+            setOnClickListener {
+                if (com.aagna.os.portal.MobilerunPortalClient.isPortalInstalled(this@MainActivity)) {
+                    packageManager.getLaunchIntentForPackage(com.aagna.os.portal.MobilerunPortalClient.PORTAL_PACKAGE)
+                        ?.let { startActivity(it) }
+                } else {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(com.aagna.os.portal.MobilerunPortalClient.PORTAL_RELEASES_URL)))
+                }
+            }
+        }
+        portalBtnRow.addView(dlOrOpenBtn)
+        portalCard.addView(portalBtnRow)
+
+        val portalTokenInput = EditText(this).apply {
+            hint = "Paste Portal Auth Token"
+            setHintTextColor(Color.parseColor("#918B9C"))
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setText(config.portalAuthToken)
+            background = pillDrawable("#2C2C2E", 11)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            minHeight = dp(44)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+        portalCard.addView(portalTokenInput)
+
+        val testPortalBtn = Button(this).apply {
+            text = "Save & Test Portal Connection"
+            isAllCaps = false
+            textSize = 13f
+            setTextColor(Color.parseColor("#5EEAD4"))
+            background = pillDrawable("#2C2C2E", 11)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
+            ).apply { topMargin = dp(8) }
+            setOnClickListener {
+                config.portalAuthToken = portalTokenInput.text.toString().trim()
+                portalStatus.text = "Testing 127.0.0.1:${config.portalHttpPort}..."
+                val client = com.aagna.os.portal.MobilerunPortalClient(
+                    httpPort = config.portalHttpPort,
+                    wsPort = config.portalWsPort,
+                    tokenProvider = { config.portalAuthToken }
+                )
+                lifecycleScope.launch {
+                    val pingRes = client.ping()
+                    if (pingRes.getOrDefault(false)) {
+                        val st = client.getUiState()
+                        if (st.rawError == null) {
+                            portalStatus.text = "Portal Connected (127.0.0.1:${config.portalHttpPort}) • ${st.elements.size} elements ready"
+                            portalStatus.setTextColor(Color.parseColor("#5EEAD4"))
+                        } else {
+                            portalStatus.text = st.rawError
+                            portalStatus.setTextColor(Color.parseColor("#F28B72"))
+                        }
+                    } else {
+                        portalStatus.text = "Portal HTTP server off — open Portal Settings & enable port ${config.portalHttpPort}"
+                        portalStatus.setTextColor(Color.parseColor("#F28B72"))
+                    }
+                }
+            }
+        }
+        portalCard.addView(testPortalBtn)
+        root.addView(portalCard)
+
         // Section: Device Access (8 Apple Inset Grouped Rows)
         root.addView(groupHeader("DEVICE ACCESS"))
         val permCard = insetGroupCard(padV = 4)
