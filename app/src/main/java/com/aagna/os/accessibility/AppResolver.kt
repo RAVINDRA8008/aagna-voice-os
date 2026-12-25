@@ -4,7 +4,8 @@ import android.content.Context
 
 /** Deterministic natural-name app resolver (WA, Swiggy, Blinkit, Uber, PhonePe, etc.). */
 object AppResolver {
-    private val KNOWN_APPS: Map<String, String> = mapOf(
+    private val KNOWN_APPS: Map<String, String> = linkedMapOf(
+        "district" to "com.application.zomato.district",
         "whatsapp" to "com.whatsapp",
         "wa" to "com.whatsapp",
         "instagram" to "com.instagram.android",
@@ -42,13 +43,16 @@ object AppResolver {
         KNOWN_APPS[clean]?.let { return it }
         KNOWN_APPS.entries.firstOrNull { clean.contains(it.key) }?.let { return it.value }
 
-        // Fallback: scan installed launcher labels via PackageManager
+        // Fallback: scan installed launcher labels via PackageManager (exact match first!)
         val pm = context?.packageManager ?: return null
         return try {
             val apps = pm.getInstalledApplications(0)
+            val exact = apps.firstOrNull { app ->
+                pm.getApplicationLabel(app).toString().trim().equals(clean, ignoreCase = true)
+            }
+            if (exact != null) return exact.packageName
             apps.firstOrNull { app ->
-                val label = pm.getApplicationLabel(app).toString().lowercase()
-                label == clean || label.contains(clean)
+                pm.getApplicationLabel(app).toString().lowercase().contains(clean)
             }?.packageName
         } catch (_: Exception) {
             null

@@ -122,8 +122,9 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
                 "whatsapp_message" -> {
                     val recipient = plan.target.trim()
                     val msg = plan.text.trim()
-                    val phone = lookupContactPhone(context, recipient) ?: return null
-                    val digits = normalizeIndianPhone(phone)
+                    val match = lookupBestContact(context, recipient) ?: return null
+                    val digits = normalizeIndianPhone(match.first)
+                    val matchedName = match.second
                     val encoded = URLEncoder.encode(msg, "UTF-8")
                     val waIntent = Intent(
                         Intent.ACTION_VIEW,
@@ -133,16 +134,16 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     context.startActivity(waIntent)
-                    "Ready in WhatsApp for $recipient: \"$msg\". Tap Send or confirm."
+                    "Ready in WhatsApp for $matchedName: \"$msg\"."
                 }
                 "dial" -> {
                     val target = plan.target.trim()
-                    val phone = lookupContactPhone(context, target) ?: return null
-                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")).apply {
+                    val match = lookupBestContact(context, target) ?: return null
+                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${match.first}")).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     context.startActivity(dialIntent)
-                    "Opening dialer for $target"
+                    "Opening dialer for ${match.second}"
                 }
                 "navigate" -> {
                     val dest = plan.target.ifBlank { plan.text }.trim()
@@ -171,10 +172,15 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
         }
     }
 
-    private fun lookupContactPhone(context: Context, nameQuery: String): String? {
-        if (nameQuery.isBlank()) return null
-        val digitsOnly = nameQuery.filter { it.isDigit() }
-        if (digitsOnly.length >= 10) return digitsOnly
+    /**
+     * Ranked contact lookup: exact match > starts-with > word-boundary match > shortest substring.
+     * Never blindly picks row 0 from CONTENT_FILTER_URI (prevents matching "Mummy Old" before "Mummy").
+     */
+    private fun lookupBestContact(context: Context, nameQuery: String): Pair<String, String>? {
+        val q = nameQuery.trim().lowercase()
+        if (q.isEmpty()) return null
+        val digitsOnly = q.filter { it.isDigit() }
+        if (digitsOnly.length >= 10) return digitsOnly to nameQuery.trim()
         return try {
             val uri = Uri.withAppendedPath(
                 ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI,
@@ -184,9 +190,28 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
             )
+            var best: Triple<Int, String, String>? = null
+            val wordRe = Regex("\\b${Regex.escape(q)}\\b")
             context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
+                while (c.moveToNext()) {
+                    val phone = c.getString(0)?.trim() ?: continue
+                    val display = c.getString(1)?.trim() ?: continue
+                    val dl = display.lowercase()
+                    val rank = when {
+                        dl == q -> 0
+                        wordRe.containsMatchIn(dl) && dl.startsWith(q) -> 1
+                        dl.startsWith(q) -> 2
+                        wordRe.containsMatchIn(dl) -> 3
+                        else -> 4
+                    }
+                    // Tie-break by shorter display name (prefer "Mummy" over "Mummy Work")
+                    val score = rank * 1000 + display.length
+                    if (best == null || score < best!!.first) {
+                        best = Triple(score, phone, display)
+                    }
+                }
             }
+            best?.let { it.second to it.third }
         } catch (_: Exception) {
             null
         }
