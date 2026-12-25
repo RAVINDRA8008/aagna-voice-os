@@ -44,17 +44,23 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
         Output ONLY raw JSON (no markdown, no explanation):
         {"action":"whatsapp_message|youtube_search|open_app|dial|navigate|ui_agent","app":"","target":"","text":""}
 
-        Rules:
-        - "open WA and type hi to Mummy" / "Mummy ki WhatsApp lo hi pampu" / "WhatsApp pe Mummy ko hi likho":
-          action="whatsapp_message", target="Mummy", text="hi"
-        - "open YT search for OM and play songs" / "YouTube open chey OM songs play chey" / "OM songs chalao":
-          action="youtube_search", text="OM songs"
-        - "call Amma" / "Amma ki call chey":
-          action="dial", target="Amma"
-        - "navigate to Secunderabad" / "take me home":
-          action="navigate", target="Secunderabad"
-        - "open Swiggy" / "Instagram kholo":
-          action="open_app", app="Swiggy"
+        IMPORTANT: ALWAYS output `target`, `app`, and `text` in clean ENGLISH letters (transliterate Telugu/Hindi/Tamil names so Android Contacts & YouTube match!):
+        - "మమ్మీ" / "मम्मी" -> target="Mummy"
+        - "అమ్మ" / "अम्मा" -> target="Amma"
+        - "నాన్న" / "पापा" -> target="Papa"
+        - "ఓం సాంగ్" -> text="OM song" (do NOT include verbs like "play", "open", "chey", "chesi", "chalao")
+
+        Examples:
+        - "open WA and type hi to Mummy" / "మమ్మీ కి వాట్సాప్ లో హాయ్ పంపు":
+          {"action":"whatsapp_message","app":"WhatsApp","target":"Mummy","text":"hi"}
+        - "YouTube open chesi OM song play chey" / "యూట్యూబ్ ఓపెన్ చేసి ఓం సాంగ్ ప్లే చెయ్":
+          {"action":"youtube_search","app":"YouTube","target":"","text":"OM song"}
+        - "Mummy ki call cheyamani cheppanu" / "మమ్మీ కి కాల్ చెయ్యమని చెప్పాను":
+          {"action":"dial","app":"","target":"Mummy","text":""}
+        - "navigate to Secunderabad" / "సికింద్రాబాద్ కి దారి చూపించు":
+          {"action":"navigate","app":"Maps","target":"Secunderabad","text":""}
+        - "open District" / "డిస్ట్రిక్ట్ ఓపెన్ చెయ్":
+          {"action":"open_app","app":"District","target":"","text":""}
         - Only use action="ui_agent" for complex multi-screen tasks inside an app (ordering food, comparing prices, scrolling, etc.).
     """.trimIndent()
 
@@ -138,12 +144,22 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
                 }
                 "dial" -> {
                     val target = plan.target.trim()
-                    val match = lookupBestContact(context, target) ?: return null
-                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${match.first}")).apply {
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    val match = lookupBestContact(context, target)
+                    if (match != null) {
+                        val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${match.first}")).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(dialIntent)
+                        "Opening dialer for ${match.second}"
+                    } else {
+                        // Never silently fail: open Contacts/Dialer so user can immediately see & pick!
+                        val contactsIntent = Intent(Intent.ACTION_VIEW).apply {
+                            type = ContactsContract.Contacts.CONTENT_TYPE
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(contactsIntent)
+                        "Opened Contacts — couldn't find exact match for $target"
                     }
-                    context.startActivity(dialIntent)
-                    "Opening dialer for ${match.second}"
                 }
                 "navigate" -> {
                     val dest = plan.target.ifBlank { plan.text }.trim()
@@ -181,35 +197,46 @@ class MultilingualIntentRouter(private val httpClient: OkHttpClient) {
         if (q.isEmpty()) return null
         val digitsOnly = q.filter { it.isDigit() }
         if (digitsOnly.length >= 10) return digitsOnly to nameQuery.trim()
+        val aliases = when {
+            q in listOf("mummy", "mom", "maa", "amma", "mother", "మమ్మీ", "అమ్మ", "मम्मी") ->
+                listOf(nameQuery.trim(), "Mummy", "Mom", "Amma", "Maa", "Mother")
+            q in listOf("papa", "dad", "nanna", "father", "నాన్న", "పాపా", "पापा") ->
+                listOf(nameQuery.trim(), "Papa", "Dad", "Nanna", "Father")
+            else -> listOf(nameQuery.trim())
+        }.distinct()
+
         return try {
-            val uri = Uri.withAppendedPath(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI,
-                Uri.encode(nameQuery)
-            )
             val projection = arrayOf(
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME
             )
             var best: Triple<Int, String, String>? = null
-            val wordRe = Regex("\\b${Regex.escape(q)}\\b")
-            context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val phone = c.getString(0)?.trim() ?: continue
-                    val display = c.getString(1)?.trim() ?: continue
-                    val dl = display.lowercase()
-                    val rank = when {
-                        dl == q -> 0
-                        wordRe.containsMatchIn(dl) && dl.startsWith(q) -> 1
-                        dl.startsWith(q) -> 2
-                        wordRe.containsMatchIn(dl) -> 3
-                        else -> 4
-                    }
-                    // Tie-break by shorter display name (prefer "Mummy" over "Mummy Work")
-                    val score = rank * 1000 + display.length
-                    if (best == null || score < best!!.first) {
-                        best = Triple(score, phone, display)
+            for (candidate in aliases) {
+                val cq = candidate.lowercase()
+                val wordRe = Regex("\\b${Regex.escape(cq)}\\b")
+                val uri = Uri.withAppendedPath(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI,
+                    Uri.encode(candidate)
+                )
+                context.contentResolver.query(uri, projection, null, null, null)?.use { c ->
+                    while (c.moveToNext()) {
+                        val phone = c.getString(0)?.trim() ?: continue
+                        val display = c.getString(1)?.trim() ?: continue
+                        val dl = display.lowercase()
+                        val rank = when {
+                            dl == cq -> 0
+                            wordRe.containsMatchIn(dl) && dl.startsWith(cq) -> 1
+                            dl.startsWith(cq) -> 2
+                            wordRe.containsMatchIn(dl) -> 3
+                            else -> 4
+                        }
+                        val score = rank * 1000 + display.length
+                        if (best == null || score < best!!.first) {
+                            best = Triple(score, phone, display)
+                        }
                     }
                 }
+                if (best != null && best!!.first < 1000) break // Exact match found
             }
             best?.let { it.second to it.third }
         } catch (_: Exception) {

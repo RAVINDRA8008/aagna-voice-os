@@ -242,6 +242,35 @@ class AgentLoopEngine(
                     emitFast(msg)
                     historyStore.add(SummaryEntry(kind = "Intent OS", title = userGoal.take(64), body = msg, spokenSummary = msg))
 
+                    // For YouTube search/play, wait for search results and tap the FIRST real non-ad video!
+                    if (intentPlan.action == "youtube_search") {
+                        val a11ySvc = AagnaAccessibilityService.instance
+                        if (a11ySvc != null) {
+                            delay(2000L)
+                            val ytScreen = a11ySvc.readPrunedScreen()
+                            val queryWord = intentPlan.text.split(' ').firstOrNull { it.length >= 2 }?.lowercase().orEmpty()
+                            val videoNode = ytScreen.nodes.firstOrNull { n ->
+                                n.clickable &&
+                                    n.top > 320 &&
+                                    n.text.length >= 8 &&
+                                    !n.text.contains("Subscribe", true) &&
+                                    !n.text.contains("Filter", true) &&
+                                    !n.text.contains("Shorts", true) &&
+                                    (queryWord.isEmpty() || n.text.lowercase().contains(queryWord))
+                            } ?: ytScreen.nodes.firstOrNull { n ->
+                                n.clickable && n.top > 380 && n.text.length >= 12
+                            }
+                            if (videoNode != null) {
+                                a11ySvc.tapNodeById(videoNode.idx)
+                                val playingMsg = "Playing ${videoNode.text.take(40)}"
+                                completedSteps.add(playingMsg)
+                                emitFast(playingMsg)
+                                onSpeak(playingMsg, false)
+                                return
+                            }
+                        }
+                    }
+
                     // For WhatsApp messages, wait for the chat to load and arm a real Safety Gate
                     // on the Send button so saying "Yes" / "Avunu" / "Haan" or tapping Confirm actually sends it!
                     if (intentPlan.action == "whatsapp_message") {
