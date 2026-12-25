@@ -189,6 +189,16 @@ class AgentLoopEngine(
 ) {
     private val appRegistry = AppRegistry(context.applicationContext)
     private val intentRouter = MultilingualIntentRouter(okhttp3.OkHttpClient())
+    private val portalClient = com.aagna.os.portal.MobilerunPortalClient(
+        httpPort = config.portalHttpPort,
+        wsPort = config.portalWsPort,
+        tokenProvider = { config.portalAuthToken }
+    )
+    private val mobileRunEngine = SarvamMobileRunEngine(
+        portal = portalClient,
+        safetyGate = safetyGate,
+        httpClient = okhttp3.OkHttpClient()
+    )
 
     @Volatile var pendingHold: PendingSafetyHold? = null
     @Volatile var isPaused: Boolean = false
@@ -274,6 +284,23 @@ class AgentLoopEngine(
                     onSpeak(msg, false)
                     return
                 }
+            }
+        }
+
+        // ---- LAYER 0.75: OFFICIAL MOBILERUN PORTAL ENGINE (when paired & running on 127.0.0.1) ----
+        if (config.isPortalConfigured && com.aagna.os.portal.MobilerunPortalClient.isPortalInstalled(context)) {
+            if (portalClient.ping().getOrDefault(false)) {
+                val portalResult = mobileRunEngine.runTask(
+                    apiKey = config.sarvamApiKey,
+                    goal = userGoal,
+                    langCode = langCode,
+                    onStatus = ::emitFast
+                )
+                completedSteps.add(portalResult)
+                emitFast(portalResult)
+                historyStore.add(SummaryEntry(kind = "Mobilerun Portal", title = userGoal.take(64), body = portalResult, spokenSummary = portalResult))
+                onSpeak(portalResult, false)
+                return
             }
         }
 

@@ -129,8 +129,9 @@ object WakeWordMatcher {
 
     private val WAKE_PATTERNS = listOf(
         Regex("""(?i)\b(?:hey|hi|ok|okay|hello|yo|ey|oye)\s+(?:aagna|agna|aagnya|agnya|agnaa|aagnaa|aag|aag na|agnaa|aagya)\b"""),
-        Regex("""(?i)^\s*(?:aagna|agna|aagnya|agnya|agnaa|aagnaa|ఆజ్ఞ|आज्ञा)\b"""),
-        Regex("""(?i)\b(?:hey|hi|ok|okay)\s+(?:ఆజ్ఞ|आज्ञा)\b""")
+        Regex("""(?i)^\s*(?:aagna|agna|aagnya|agnya|agnaa|aagnaa)\b"""),
+        Regex("""^\s*(?:ఆజ్ఞ|आज्ञा)(?=\s|$|[,.:;!?])"""),
+        Regex("""(?i)\b(?:hey|hi|ok|okay)\s+(?:ఆజ్ఞ|आज्ञा)(?=\s|$|[,.:;!?])""")
     )
 
     fun match(transcript: String): WakeHit? {

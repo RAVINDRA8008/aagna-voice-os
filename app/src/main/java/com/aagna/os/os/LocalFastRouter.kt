@@ -68,12 +68,12 @@ object LocalFastRouter {
         val routine = BuiltInRoutines.matchNormalized(norm)
         if (routine != null) return FastRouteHit.RunRoutine(routine.id)
 
-        // 2. Hardware & OS controls
-        if (TORCH_ON_RE.matches(norm) || nearMatch(norm, "torch on") || nearMatch(norm, "flashlight on")) {
-            return FastRouteHit.DeviceControl("torch_on")
-        }
-        if (TORCH_OFF_RE.matches(norm) || nearMatch(norm, "torch off") || nearMatch(norm, "flashlight off")) {
+        // 2. Hardware & OS controls (check torch OFF before torch ON so "torch off" never fuzzy-matches "torch on"!)
+        if (TORCH_OFF_RE.matches(norm) || nearMatch(norm, "torch off", 1) || nearMatch(norm, "flashlight off", 1)) {
             return FastRouteHit.DeviceControl("torch_off")
+        }
+        if (TORCH_ON_RE.matches(norm) || nearMatch(norm, "torch on", 1) || nearMatch(norm, "flashlight on", 1)) {
+            return FastRouteHit.DeviceControl("torch_on")
         }
         if (VOL_UP_RE.matches(norm)) return FastRouteHit.DeviceControl("volume_up")
         if (VOL_DOWN_RE.matches(norm)) return FastRouteHit.DeviceControl("volume_down")

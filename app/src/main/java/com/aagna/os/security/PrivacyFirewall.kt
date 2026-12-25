@@ -148,6 +148,7 @@ object PrivacyRedactor {
     val SENSITIVE_PACKAGES: Set<String> = setOf(
         "com.google.android.apps.nbu.paisa.user", // Google Pay
         "com.phonepe.app",
+        "com.google.android.apps.nbu.paisa.user",  // Google Pay (GPay)
         "net.one97.paytm",
         "in.org.npci.upiapp",                     // BHIM
         "com.dreamplug.androidapp",               // CRED
@@ -173,7 +174,7 @@ object PrivacyRedactor {
     private val AADHAAR_LABELED = Regex(
         """(?i)(?:aadhaar|aadhar|adhar|uidai|uid|आधार)\s*[:#\-]?\s*([X*x\d]{4}[ -]?[X*x\d]{4}[ -]?\d{4})"""
     )
-    private val PAN_REGEX = Regex("""(?<![A-Z0-9])[A-Z]{3}[ABCFGHLJPT][A-Z]\d{4}[A-Z](?![A-Z0-9])""")
+    private val PAN_REGEX = Regex("""(?<![A-Z0-9])[A-Z]{5}\d{4}[A-Z](?![A-Z0-9])""")
     private val CARD_CANDIDATE = Regex("""(?<!\d)(\d{4}[ -]?\d{4}[ -]?\d{4}[ -]?\d{1,7}|\d{4}[ -]?\d{6}[ -]?\d{5})(?!\d)""")
     private val CVV_REGEX = Regex("""(?i)\b(cvv|cvc|cid|cvv2|cvc2|card\s+security\s+code)\b[\s:=\-]*(\d{3,4})\b""")
     private val OTP_REGEX = Regex(
