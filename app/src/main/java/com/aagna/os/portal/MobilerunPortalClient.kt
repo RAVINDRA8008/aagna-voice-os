@@ -379,7 +379,7 @@ class MobilerunPortalClient(
 
     companion object {
         const val PORTAL_PACKAGE = "com.mobilerun.portal"
-        const val PORTAL_RELEASES_URL = "https://github.com/droidrun/mobilerun-portal/releases/latest"
+        const val PORTAL_RELEASES_URL = "https://github.com/RAVINDRA8008/androidrun-portal/releases"
         const val DEFAULT_HTTP_PORT = 8080
         const val DEFAULT_WS_PORT = 8081
         const val KEY_HOME = 3

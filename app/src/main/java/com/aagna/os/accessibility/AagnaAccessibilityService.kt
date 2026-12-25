@@ -29,14 +29,42 @@ class AagnaAccessibilityService : AccessibilityService() {
 
     private val somNodes = ConcurrentHashMap<Int, PrunedNode>()
     @Volatile private var lastPkg: String = ""
+    @Volatile private var paymentShieldActive: Boolean = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == com.aagna.os.security.PaymentAppShield.ACTION_PAUSE_FOR_PAYMENT) {
+            paymentShieldActive = true
+            com.aagna.os.security.PaymentAppShield.showPausedForPaymentNotification(this)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                disableSelf()
+            }
+            return START_NOT_STICKY
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // On-demand reads via readPrunedScreen() keep idle CPU ~0%
+        val pkg = event?.packageName?.toString().orEmpty()
+        val cls = event?.className?.toString().orEmpty()
+        if (com.aagna.os.security.PaymentAppShield.isProtectedApp(pkg, cls)) {
+            if (!paymentShieldActive || lastPkg != pkg) {
+                paymentShieldActive = true
+                lastPkg = pkg
+                val pauseIntent = Intent(this, AagnaAccessibilityService::class.java).apply {
+                    action = com.aagna.os.security.PaymentAppShield.ACTION_PAUSE_FOR_PAYMENT
+                }
+                com.aagna.os.security.PaymentAppShield.showShieldActiveNotification(this, pkg, pauseIntent)
+            }
+        } else if (paymentShieldActive && pkg.isNotEmpty() && pkg != packageName && pkg != "com.android.systemui") {
+            paymentShieldActive = false
+            lastPkg = pkg
+            com.aagna.os.security.PaymentAppShield.clearActiveNotification(this)
+        }
     }
 
     override fun onInterrupt() {}
@@ -59,7 +87,8 @@ class AagnaAccessibilityService : AccessibilityService() {
                     .sortedByDescending { it.layer }
                     .firstOrNull { win ->
                         val pkg = win.root?.packageName?.toString().orEmpty()
-                        pkg.isNotEmpty() && pkg != packageName && pkg != "com.android.systemui"
+                        pkg.isNotEmpty() && pkg != packageName && pkg != "com.android.systemui" &&
+                            !com.aagna.os.security.PaymentAppShield.isProtectedApp(pkg)
                     }
                 if (appWin?.root != null) return appWin.root
             }
@@ -67,6 +96,7 @@ class AagnaAccessibilityService : AccessibilityService() {
 
         val active = rootInActiveWindow ?: return null
         val pkg = active.packageName?.toString().orEmpty()
+        if (com.aagna.os.security.PaymentAppShield.isProtectedApp(pkg)) return null
         return if (pkg == packageName) null else active
     }
 
