@@ -15,7 +15,6 @@ object SarvamEndpoints {
 }
 
 object VerifiedSpeakers {
-    // Narration/companion speakers safe across both bulbul:v4-flash and optional expressive tier
     val DEFAULT_BY_LANG: Map<String, String> = mapOf(
         "en-IN" to "aparna_en_companion",
         "hi-IN" to "roopa_hi_companion",
@@ -50,7 +49,6 @@ object VerifiedSpeakers {
     fun expressiveSpeakerFor(langCode: String): String =
         EXPRESSIVE_SAFE_BY_LANG[langCode] ?: EXPRESSIVE_SAFE_BY_LANG.getValue("en-IN")
 
-    /** Auto-detect language from Unicode script or saaras:v4 language_code so replies match user language. */
     fun resolveDetectedLang(text: String, saarasLang: String, fallback: String): String {
         val clean = saarasLang.trim()
         if (clean in DEFAULT_BY_LANG.keys) return clean
@@ -108,6 +106,21 @@ class AagnaConfig(context: Context) {
         }
         set(value) = prefs.edit().putString(KEY_EXPRESSIVE_MODEL, value.trim()).apply()
 
+    /** v5.0 Persona mode: COMPANION | CHIEF_OF_STAFF | COACH */
+    var personaMode: String
+        get() = prefs.getString(KEY_PERSONA, "COMPANION") ?: "COMPANION"
+        set(value) = prefs.edit().putString(KEY_PERSONA, value).apply()
+
+    /** v5.0 Hands-Free Continuous Conversation: auto-reopens mic after conversational replies. */
+    var handsFreeContinuous: Boolean
+        get() = prefs.getBoolean(KEY_HANDS_FREE, true)
+        set(value) = prefs.edit().putBoolean(KEY_HANDS_FREE, value).apply()
+
+    /** v5.0 Optional preferred name so Aagna greets and addresses you personally. */
+    var userDisplayName: String
+        get() = prefs.getString(KEY_USER_NAME, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_USER_NAME, value.trim()).apply()
+
     val expressiveTtsEnabled: Boolean
         get() = customExpressiveTtsModel.isNotBlank() && sarvamApiKey.isNotBlank()
 
@@ -144,5 +157,8 @@ class AagnaConfig(context: Context) {
         private const val KEY_LANG = "default_lang"
         private const val KEY_SPEAKER = "default_speaker"
         private const val KEY_EXPRESSIVE_MODEL = "custom_expressive_tts_model"
+        private const val KEY_PERSONA = "persona_mode_v5"
+        private const val KEY_HANDS_FREE = "hands_free_continuous_v5"
+        private const val KEY_USER_NAME = "user_display_name_v5"
     }
 }

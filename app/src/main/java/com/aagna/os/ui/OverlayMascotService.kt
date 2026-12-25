@@ -49,7 +49,16 @@ import com.aagna.os.agent.PrismSafetyGate
 import com.aagna.os.agent.SarvamBuddyClient
 import com.aagna.os.agent.SarvamPlannerClient
 import com.aagna.os.agent.SarvamTranslateClient
+import com.aagna.os.brain.AssistantPersona
+import com.aagna.os.brain.CommitmentStore
+import com.aagna.os.brain.EpisodicMemoryStore
+import com.aagna.os.brain.IntentMode
+import com.aagna.os.brain.PersonalBrainEngine
+import com.aagna.os.brain.ScreenCopilotEngine
+import com.aagna.os.brain.SmartReplyOption
 import com.aagna.os.config.AagnaConfig
+import com.aagna.os.os.AagnaNotificationListener
+import kotlinx.coroutines.delay
 import com.aagna.os.config.CostTracker
 import com.aagna.os.config.VerifiedSpeakers
 import com.aagna.os.os.CallStateAutoPill
@@ -109,6 +118,10 @@ class OverlayMascotService : Service() {
     private lateinit var deviceControls: DeviceControlTools
     private lateinit var clipboardDetector: ClipboardDetector
     private lateinit var callAutoPill: CallStateAutoPill
+    private lateinit var memoryStore: EpisodicMemoryStore
+    private lateinit var commitmentStore: CommitmentStore
+    private lateinit var personalBrain: PersonalBrainEngine
+    private lateinit var screenCopilot: ScreenCopilotEngine
     private lateinit var agentLoop: AgentLoopEngine
 
     private var activeRecorder: PcmWavRecorder? = null
@@ -162,6 +175,10 @@ class OverlayMascotService : Service() {
         routineEngine = RoutineEngine(this, vaultStore)
         deviceControls = DeviceControlTools(this)
         clipboardDetector = ClipboardDetector(this)
+        memoryStore = EpisodicMemoryStore(this)
+        commitmentStore = CommitmentStore(this)
+        personalBrain = PersonalBrainEngine(httpClient, memoryStore, commitmentStore)
+        screenCopilot = ScreenCopilotEngine(httpClient)
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         useBlurBehind = LiquidGlassTokens.isCrossWindowBlurAvailable(wm)
 
@@ -233,6 +250,8 @@ class OverlayMascotService : Service() {
             historyStore = historyStore,
             visionEngine = visionEngine,
             vaultStore = vaultStore,
+            memoryStore = memoryStore,
+            commitmentStore = commitmentStore,
             routineEngine = routineEngine,
             deviceControls = deviceControls,
             onStatus = { msg ->
@@ -300,8 +319,8 @@ class OverlayMascotService : Service() {
             (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
         }
         val notif: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Aagna Voice OS v4.0")
-            .setContentText("Beast Mode active — Quick Tile, Vision, Fast-Router & Call Pill ready")
+            .setContentTitle("Aagna Personal AI OS v5.0")
+            .setContentText("Companion Brain, Memory, Smart Reply & Full OS Control active")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
@@ -649,6 +668,7 @@ class OverlayMascotService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, dp(40), 1f).apply { marginEnd = dp(6) }
             setOnClickListener {
                 agentLoop.pendingHold = null
+        personalBrain.clearSession()
                 safetyBox?.visibility = View.GONE
                 duplex.setState(DuplexState.IDLE)
                 captionView?.text = LocalizedCopy.cancelled(activeLang)
@@ -682,7 +702,7 @@ class OverlayMascotService : Service() {
         actionsRow.addView(makeGlassPill("Explain", LiquidGlassTokens.ACCENT_CORE) { explainCurrentScreen() })
         recordBtn = makeGlassPill("Record", LiquidGlassTokens.STATUS_WARN) { toggleLocalRecording() }
         actionsRow.addView(recordBtn)
-        actionsRow.addView(makeGlassPill("Translate", LiquidGlassTokens.STATUS_OK) { translateScreenAloud() })
+        actionsRow.addView(makeGlassPill("Reply", LiquidGlassTokens.STATUS_OK) { runScreenCopilot("Suggest 3 natural replies for this conversation.") })
         actionsRow.addView(makeGlassPill("Stop", LiquidGlassTokens.STATUS_DANGER) { stopAll() })
         drawer.addView(actionsRow)
 
@@ -854,6 +874,7 @@ class OverlayMascotService : Service() {
                 "Summarize this recording with TL;DR, Key Points, Action Items, and Dates/Amounts.",
                 activeLang
             )
+            commitmentStore.ingestActionItemsFromSummary(detailed, source = "Call/Note")
             historyStore.add(
                 SummaryEntry(
                     kind = "Recording",
@@ -1127,10 +1148,116 @@ class OverlayMascotService : Service() {
         stt.close()
         val tid = duplex.nextTurnId()
         duplex.setState(DuplexState.THINKING)
-        showDynamicPill(goal)
-        scope.launch {
-            agentLoop.runGoal(scope, goal, langCode, tid, duplex::isCurrentTurn)
+
+        when (personalBrain.classifyIntent(goal)) {
+            IntentMode.CONVERSATION -> {
+                expandDrawer(autoListen = false)
+                captionView?.text = "Thinking..."
+                scope.launch {
+                    val persona = AssistantPersona.fromKey(config.personaMode)
+                    val reply = personalBrain.converse(
+                        apiKey = config.sarvamApiKey,
+                        utterance = goal,
+                        langCode = langCode,
+                        persona = persona,
+                        userName = config.userDisplayName,
+                        personalVaultCtx = vaultStore.getSnapshot().toPlannerContextString(),
+                        unreadNotifSummary = AagnaNotificationListener.formatDigestForSpeech()
+                    )
+                    if (!duplex.isCurrentTurn(tid)) return@launch
+                    val chips = linkedMapOf<String, String>()
+                    reply.rememberedFact?.let { chips["Remembered"] = it.take(36) }
+                    reply.addedCommitment?.let { chips["Added To-Do"] = it.take(36) }
+                    if (chips.isNotEmpty()) renderMemoryChips(chips)
+                    captionView?.text = reply.spokenReply
+                    speakText(reply.spokenReply, expressive = true)
+                    if (duplex.isCurrentTurn(tid) && config.handsFreeContinuous && reply.shouldContinueListening && expandedDrawer?.visibility == View.VISIBLE) {
+                        delay(350L)
+                        if (duplex.isCurrentTurn(tid) && !isListening && !isKeyboardMode) {
+                            startListening()
+                        }
+                    }
+                }
+            }
+            IntentMode.SCREEN_COPILOT -> {
+                runScreenCopilot(goal)
+            }
+            IntentMode.OS_ACTION -> {
+                showDynamicPill(goal)
+                scope.launch {
+                    agentLoop.runGoal(scope, goal, langCode, tid, duplex::isCurrentTurn)
+                }
+            }
         }
+    }
+
+    private fun runScreenCopilot(question: String) {
+        val a11y = AagnaAccessibilityService.instance
+        if (a11y == null) {
+            captionView?.text = "Enable Accessibility in Settings first"
+            return
+        }
+        expandDrawer(autoListen = false)
+        captionView?.text = "Reading screen context..."
+        duplex.setState(DuplexState.THINKING)
+        val tid = duplex.nextTurnId()
+        scope.launch {
+            val corpus = a11y.captureMultiScreenCorpus(maxScreens = 2)
+                .ifBlank { AagnaNotificationListener.formatDigestForSpeech() }
+            if (corpus.isBlank()) {
+                captionView?.text = "No readable screen or chat found"
+                duplex.setState(DuplexState.IDLE)
+                return@launch
+            }
+            val advice = screenCopilot.adviseOrDraftReplies(
+                apiKey = config.sarvamApiKey,
+                screenCorpus = corpus,
+                userQuestion = question,
+                langCode = activeLang,
+                persona = AssistantPersona.fromKey(config.personaMode),
+                personalContext = vaultStore.getSnapshot().toPlannerContextString()
+            )
+            if (!duplex.isCurrentTurn(tid)) return@launch
+            captionView?.text = advice.spokenAnswer
+            if (advice.replies.isNotEmpty()) {
+                renderSmartReplyChips(advice.replies)
+            }
+            speakText(advice.spokenAnswer, expressive = true)
+        }
+    }
+
+    private fun renderSmartReplyChips(replies: List<SmartReplyOption>) {
+        val row = clipboardRow ?: return
+        row.removeAllViews()
+        for (opt in replies) {
+            val btn = Button(this).apply {
+                text = "${opt.tone}: ${opt.text.take(26)}"
+                isAllCaps = false
+                textSize = 11.5f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                stateListAnimator = null
+                setTextColor(LiquidGlassTokens.ACCENT_CORE)
+                setPadding(dp(12), 0, dp(12), 0)
+                background = pillBtnDrawable("#225AC8FA", "#555AC8FA")
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(32)
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    clipboardScroll?.visibility = View.GONE
+                    scope.launch {
+                        val a11y = AagnaAccessibilityService.instance
+                        val typed = a11y?.typeText(opt.text, submit = false) == true
+                        captionView?.text = if (typed) "Drafted reply — tap Send when ready" else "Copied reply to clipboard"
+                        if (!typed) {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Aagna Reply", opt.text))
+                        }
+                    }
+                }
+            }
+            row.addView(btn)
+        }
+        clipboardScroll?.visibility = View.VISIBLE
     }
 
     private fun translateScreenAloud() {

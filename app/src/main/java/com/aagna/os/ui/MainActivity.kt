@@ -33,8 +33,13 @@ import androidx.lifecycle.lifecycleScope
 import com.aagna.os.accessibility.AagnaAccessibilityService
 import com.aagna.os.accessibility.SummaryEntry
 import com.aagna.os.accessibility.SummaryHistoryStore
+import com.aagna.os.brain.AssistantPersona
+import com.aagna.os.brain.CommitmentItem
+import com.aagna.os.brain.CommitmentStore
+import com.aagna.os.brain.EpisodicMemoryStore
 import com.aagna.os.config.AagnaConfig
 import com.aagna.os.os.AagnaNotificationListener
+import com.aagna.os.os.SavedPlace
 import com.aagna.os.os.UserVaultStore
 import com.aagna.os.voice.BulbulTtsClient
 import com.aagna.os.voice.DuplexState
@@ -49,23 +54,28 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * Aagna Voice OS v4.0 ("Beast Mode") — Universal Mobile OS Hub (Apple HIG + Liquid Glass):
- * - Hero Orb + "Activate Aagna OS" CTA + instant "Test Aagna Voice"
- * - 1-Tap Beast Mode Voice Routines (Morning Brief, Driving Mode, Focus Mode, Heading Home)
- * - Encrypted Personal Context Vault (Home/Office/Usual Food/Cab/Contact Nicknames)
- * - Live Recordings & Summaries Feed (Copy | Share | Speak Aloud)
- * - 6 Universal 1-Tap Capability Prompts
- * - 8 Device Access Permissions (Accessibility, Overlay, Notifications, DND, Mic, Contacts, Call, Battery)
- * - Collapsible NDA-safe Sarvam AI credentials drawer
+ * Aagna Personal AI OS v5.0 ("Beast Mode") — Living Personal Assistant Hub:
+ * - Hero Orb + Persona Switcher (Companion | Chief of Staff | Coach) + Hands-Free Toggle
+ * - Today's Commitments & Follow-Ups (auto-extracted from Calls, Voice & Notes + 1-tap "Do It")
+ * - What Aagna Remembers (Encrypted Long-Term Episodic Memory Viewer & Quick Add)
+ * - 1-Tap Voice Routines + Personal Context Vault + Recordings & Summaries + 8 Device Access Rows
  */
 class MainActivity : AppCompatActivity() {
 
     private lateinit var config: AagnaConfig
     private lateinit var historyStore: SummaryHistoryStore
     private lateinit var vaultStore: UserVaultStore
+    private lateinit var memoryStore: EpisodicMemoryStore
+    private lateinit var commitmentStore: CommitmentStore
+
     private lateinit var heroMascot: MascotCanvasView
     private lateinit var connBadge: TextView
+    private lateinit var commitmentsContainer: LinearLayout
+    private lateinit var memoriesContainer: LinearLayout
     private lateinit var historyContainer: LinearLayout
+    private lateinit var handsFreeBtn: Button
+    private val personaBtns = mutableMapOf<String, Button>()
+
     private lateinit var rowA11yDot: View
     private lateinit var rowA11yState: TextView
     private lateinit var rowOvDot: View
@@ -100,6 +110,8 @@ class MainActivity : AppCompatActivity() {
         config = AagnaConfig(this)
         historyStore = SummaryHistoryStore(this)
         vaultStore = UserVaultStore(this)
+        memoryStore = EpisodicMemoryStore(this)
+        commitmentStore = CommitmentStore(this)
 
         window.statusBarColor = LiquidGlassTokens.SURFACE_BG
         window.navigationBarColor = LiquidGlassTokens.SURFACE_BG
@@ -118,7 +130,7 @@ class MainActivity : AppCompatActivity() {
         val hero = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(0, dp(6), 0, dp(22))
+            setPadding(0, dp(6), 0, dp(20))
         }
         heroMascot = MascotCanvasView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(106), dp(106))
@@ -136,7 +148,7 @@ class MainActivity : AppCompatActivity() {
         hero.addView(title)
 
         val subtitle = TextView(this).apply {
-            text = "v4.0 Beast Mode · Vision, Fast-Router, Direct Reply & Routines"
+            text = "v5.0 Personal AI OS · Companion Brain, Memory & Full Phone Control"
             setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
             textSize = 13.5f
             gravity = Gravity.CENTER
@@ -191,6 +203,102 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(testVoiceBtn)
 
+        // Section: Assistant Persona & Hands-Free Mode
+        root.addView(groupHeader("ASSISTANT PERSONALITY & FLOW"))
+        val personaCard = insetGroupCard(padV = 12)
+        val personaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        AssistantPersona.values().forEach { p ->
+            val btn = Button(this).apply {
+                text = p.label
+                isAllCaps = false
+                textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                stateListAnimator = null
+                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    config.personaMode = p.key
+                    refreshPersonaUi()
+                }
+            }
+            personaBtns[p.key] = btn
+            personaRow.addView(btn)
+        }
+        personaCard.addView(personaRow)
+
+        handsFreeBtn = Button(this).apply {
+            isAllCaps = false
+            textSize = 13f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            stateListAnimator = null
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(38)
+            )
+            setOnClickListener {
+                config.handsFreeContinuous = !config.handsFreeContinuous
+                refreshPersonaUi()
+            }
+        }
+        personaCard.addView(handsFreeBtn)
+        root.addView(personaCard)
+
+        // Section: Today's Commitments & Follow-Ups
+        root.addView(groupHeader("TODAY'S COMMITMENTS & FOLLOW-UPS"))
+        commitmentsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(18) }
+        }
+        root.addView(commitmentsContainer)
+
+        // Section: What Aagna Remembers (Episodic Memory)
+        root.addView(groupHeader("WHAT AAGNA REMEMBERS"))
+        val memCard = insetGroupCard(padV = 12)
+        val addMemRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+        val memInput = EditText(this).apply {
+            hint = "Teach Aagna a fact (e.g. Exam on May 14, Amma loves filter coffee)"
+            setHintTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+            textSize = 13f
+            background = pillDrawable("#1E2638", 12)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val addMemBtn = Button(this).apply {
+            text = "Save"
+            isAllCaps = false
+            textSize = 12.5f
+            stateListAnimator = null
+            setTextColor(Color.WHITE)
+            background = pillDrawable("#5AC8FA", 12)
+            layoutParams = LinearLayout.LayoutParams(dp(58), dp(36)).apply { marginStart = dp(6) }
+            setOnClickListener {
+                val txt = memInput.text.toString().trim()
+                if (txt.isNotEmpty()) {
+                    memoryStore.remember("general", txt)
+                    memInput.setText("")
+                    refreshMemoriesUi()
+                }
+            }
+        }
+        addMemRow.addView(memInput)
+        addMemRow.addView(addMemBtn)
+        memCard.addView(addMemRow)
+        memoriesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        memCard.addView(memoriesContainer)
+        root.addView(memCard)
+
         // Section: 1-Tap Beast Mode Routines
         root.addView(groupHeader("1-TAP VOICE ROUTINES"))
         val routineScroll = HorizontalScrollView(this).apply {
@@ -224,7 +332,7 @@ class MainActivity : AppCompatActivity() {
         routineScroll.addView(routineRow)
         root.addView(routineScroll)
 
-        // Section: Personal Context Vault (Encrypted On-Device Shortcuts)
+        // Section: Personal Context Vault
         root.addView(groupHeader("PERSONAL CONTEXT VAULT"))
         val vaultCard = insetGroupCard()
         val vaultToggle = LinearLayout(this).apply {
@@ -236,7 +344,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         vaultToggle.addView(TextView(this).apply {
-            text = "Home, Office, Usual Food & Cab"
+            text = "Name, Home, Office, Usual Food & Cab"
             setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
             textSize = 15f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -255,10 +363,12 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setPadding(0, dp(12), 0, 0)
         }
+        val nameInput = vaultField("Your Preferred Name (for personal greetings)", config.userDisplayName)
         val homeInput = vaultField("Home Address (e.g. Jubilee Hills, Hyderabad)", snap.places["home"]?.address.orEmpty())
         val officeInput = vaultField("Office Address", snap.places["office"]?.address.orEmpty())
         val foodInput = vaultField("Usual Food / Dietary Pref (e.g. Veg Masala Dosa)", snap.favoriteFood)
         val cabInput = vaultField("Preferred Cab (Auto / Mini / Sedan / Bike)", snap.preferredCabType)
+        vaultBody.addView(nameInput)
         vaultBody.addView(homeInput)
         vaultBody.addView(officeInput)
         vaultBody.addView(foodInput)
@@ -276,13 +386,14 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(42)
             ).apply { topMargin = dp(8) }
             setOnClickListener {
+                config.userDisplayName = nameInput.text.toString().trim()
                 val cur = vaultStore.getSnapshot()
                 val places = cur.places.toMutableMap()
                 homeInput.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
-                    places["home"] = com.aagna.os.os.SavedPlace("home", it)
+                    places["home"] = SavedPlace("home", it)
                 }
                 officeInput.text.toString().trim().takeIf { it.isNotEmpty() }?.let {
-                    places["office"] = com.aagna.os.os.SavedPlace("office", it)
+                    places["office"] = SavedPlace("office", it)
                 }
                 vaultStore.saveSnapshot(
                     cur.copy(
@@ -309,57 +420,11 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(historyContainer)
 
-        // Section: Universal Capabilities Showcase
-        root.addView(groupHeader("UNIVERSAL CAPABILITIES (TAP TO RUN)"))
-        val capCard = insetGroupCard(padV = 8)
-        val capabilities = listOf(
-            Triple("Read Unread Notifications", "Read my unread notifications", "WhatsApp/SMS/Swiggy digest · OTPs filtered locally"),
-            Triple("Shop & Add to Cart", "Open Amazon, search wireless earbuds under 2000, and add the best rated one to cart", "Any commerce app · Vision fallback + Safety Gate"),
-            Triple("Food & Delivery", "Open Swiggy, search chicken biryani, and add top rated one to cart", "Swiggy / Zomato / Blinkit / Zepto"),
-            Triple("Search & Explain", "Search and explain how UPI Lite works in India in simple points", "Live keyless web search + Sarvam summary"),
-            Triple("Maps & Rides", "Find top rated coffee shops near me on Google Maps", "Maps navigation, Uber, Ola, Rapido"),
-            Triple("Record & Summarize", "Start recording meeting notes", "16 kHz WAV + Auto Call Pill -> Sarvam summary")
-        )
-        capabilities.forEachIndexed { idx, (label, prompt, sub) ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(4), dp(10), dp(4), dp(10))
-                setOnClickListener { launchMascot(prompt) }
-            }
-            val col = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            col.addView(TextView(this).apply {
-                text = label
-                setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
-                textSize = 14.5f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            })
-            col.addView(TextView(this).apply {
-                text = sub
-                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
-                textSize = 12f
-            })
-            val runTag = TextView(this).apply {
-                text = "Run  ›"
-                setTextColor(LiquidGlassTokens.ACCENT_CORE)
-                textSize = 13f
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            }
-            row.addView(col)
-            row.addView(runTag)
-            capCard.addView(row)
-            if (idx < capabilities.lastIndex) capCard.addView(hairline())
-        }
-        root.addView(capCard)
-
         // Section: Device Access (8 Apple Inset Grouped Rows)
         root.addView(groupHeader("DEVICE ACCESS"))
         val permCard = insetGroupCard(padV = 4)
 
-        val a11yRow = statusRow("Accessibility & Vision", "Operate ANY app + API 30+ Vision fallback") {
+        val a11yRow = statusRow("Accessibility & Vision", "Operate ANY app + Smart Reply + Vision fallback") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         rowA11yDot = a11yRow.first; rowA11yState = a11yRow.second
@@ -383,7 +448,7 @@ class MainActivity : AppCompatActivity() {
         rowDndDot = dndRow.first; rowDndState = dndRow.second
         permCard.addView(dndRow.third); permCard.addView(hairline())
 
-        val micRow = statusRow("Microphone", "Voice commands, barge-in & meeting recorder") {
+        val micRow = statusRow("Microphone", "Hands-free companion, barge-in & call recorder") {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 10)
         }
         rowMicDot = micRow.first; rowMicState = micRow.second
@@ -492,6 +557,135 @@ class MainActivity : AppCompatActivity() {
         root.addView(credsCard)
 
         setContentView(scroll)
+        refreshPersonaUi()
+    }
+
+    private fun refreshPersonaUi() {
+        val active = config.personaMode
+        personaBtns.forEach { (key, btn) ->
+            val selected = key.equals(active, ignoreCase = true)
+            btn.setTextColor(if (selected) Color.WHITE else LiquidGlassTokens.TEXT_SECONDARY)
+            btn.background = pillDrawable(if (selected) "#5AC8FA" else "#1E2638", 99)
+        }
+        val hf = config.handsFreeContinuous
+        handsFreeBtn.text = if (hf) "Hands-Free Continuous Talk: ON" else "Hands-Free Continuous Talk: OFF"
+        handsFreeBtn.setTextColor(if (hf) LiquidGlassTokens.STATUS_OK else LiquidGlassTokens.TEXT_SECONDARY)
+        handsFreeBtn.background = pillDrawable(if (hf) "#1E34D399" else "#1E2638", 12)
+    }
+
+    private fun refreshCommitmentsUi() {
+        commitmentsContainer.removeAllViews()
+        val items = commitmentStore.listOpen(limit = 6)
+        if (items.isEmpty()) {
+            val emptyCard = insetGroupCard(padV = 12)
+            emptyCard.addView(TextView(this).apply {
+                text = "No open commitments. Promises from your recorded calls, meetings, and voice conversations appear here automatically."
+                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+                textSize = 12.5f
+                lineHeight = dp(17)
+            })
+            commitmentsContainer.addView(emptyCard)
+            return
+        }
+        val card = insetGroupCard(padV = 8)
+        items.forEachIndexed { idx, item ->
+            card.addView(buildCommitmentRow(item))
+            if (idx < items.lastIndex) card.addView(hairline())
+        }
+        commitmentsContainer.addView(card)
+    }
+
+    private fun buildCommitmentRow(item: CommitmentItem): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        col.addView(TextView(this).apply {
+            text = item.title
+            setTextColor(LiquidGlassTokens.TEXT_PRIMARY)
+            textSize = 14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        val subText = listOfNotNull(item.source.takeIf { it.isNotBlank() }, item.dueHint.takeIf { it.isNotBlank() }).joinToString(" · ")
+        if (subText.isNotBlank()) {
+            col.addView(TextView(this).apply {
+                text = subText
+                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+                textSize = 11.5f
+            })
+        }
+        val doBtn = Button(this).apply {
+            text = "Do It"
+            isAllCaps = false
+            textSize = 11.5f
+            stateListAnimator = null
+            setTextColor(LiquidGlassTokens.ACCENT_CORE)
+            background = pillDrawable("#1E5AC8FA", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(30)).apply { marginEnd = dp(6) }
+            setOnClickListener { launchMascot(item.title) }
+        }
+        val doneBtn = Button(this).apply {
+            text = "Done"
+            isAllCaps = false
+            textSize = 11.5f
+            stateListAnimator = null
+            setTextColor(LiquidGlassTokens.STATUS_OK)
+            background = pillDrawable("#1E34D399", 99)
+            layoutParams = LinearLayout.LayoutParams(dp(54), dp(30))
+            setOnClickListener {
+                commitmentStore.toggleComplete(item.id)
+                refreshCommitmentsUi()
+            }
+        }
+        row.addView(col)
+        row.addView(doBtn)
+        row.addView(doneBtn)
+        return row
+    }
+
+    private fun refreshMemoriesUi() {
+        memoriesContainer.removeAllViews()
+        val mems = memoryStore.listAll().take(6)
+        if (mems.isEmpty()) {
+            memoriesContainer.addView(TextView(this).apply {
+                text = "Say 'Remember that...' anytime or add facts above so Aagna knows your world."
+                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+                textSize = 12.5f
+            })
+            return
+        }
+        mems.forEach { m ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(5), 0, dp(5))
+            }
+            row.addView(TextView(this).apply {
+                text = m.text
+                setTextColor(LiquidGlassTokens.TEXT_SECONDARY)
+                textSize = 13f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "×"
+                textSize = 15f
+                stateListAnimator = null
+                setTextColor(LiquidGlassTokens.TEXT_TELEMETRY)
+                setBackgroundColor(Color.TRANSPARENT)
+                layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
+                setPadding(0, 0, 0, 0)
+                setOnClickListener {
+                    memoryStore.forget(m.id)
+                    refreshMemoriesUi()
+                }
+            })
+            memoriesContainer.addView(row)
+        }
     }
 
     private fun vaultField(hintText: String, initial: String): EditText = EditText(this).apply {
@@ -511,6 +705,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatuses()
+        refreshCommitmentsUi()
+        refreshMemoriesUi()
         refreshHistoryFeed()
     }
 
@@ -665,11 +861,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun playVoiceGreeting() {
         val lang = config.defaultLang
+        val namePart = config.userDisplayName.takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
         val greeting = when (lang) {
-            "te-IN" -> "నమస్కారం! నేను ఆజ్ఞ. మీ ఫోన్‌లో ఏ సహాయం కావాలి?"
-            "hi-IN" -> "नमस्ते! मैं आज्ञा हूँ। आज आपके फ़ोन पर क्या करूँ?"
-            "ta-IN" -> "வணக்கம்! நான் ஆக்ஞா. உங்கள் போனில் என்ன உதவி வேண்டும்?"
-            else -> "Hey! I am Aagna OS v4, ready to operate your entire phone."
+            "te-IN" -> "నమస్కారం$namePart! నేను ఆజ్ఞ. ఈరోజు నీకు ఏ సహాయం కావాలి?"
+            "hi-IN" -> "नमस्ते$namePart! मैं आज्ञा हूँ। आज क्या करना है, बताओ?"
+            "ta-IN" -> "வணக்கம்$namePart! நான் ஆக்ஞா. இன்னைக்கு உங்களுக்கு என்ன உதவி வேணும்?"
+            else -> "Hey$namePart! I'm Aagna, your personal AI assistant. Talk to me or tell me what to handle."
         }
         speakPreviewText(greeting)
     }

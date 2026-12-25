@@ -18,6 +18,8 @@ import com.aagna.os.os.DeviceControlTools
 import com.aagna.os.os.FastRouteHit
 import com.aagna.os.os.LocalFastRouter
 import com.aagna.os.os.RoutineEngine
+import com.aagna.os.brain.CommitmentStore
+import com.aagna.os.brain.EpisodicMemoryStore
 import com.aagna.os.os.UserVaultStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -172,6 +174,8 @@ class AgentLoopEngine(
     private val historyStore: SummaryHistoryStore,
     private val visionEngine: VisionGroundingEngine,
     private val vaultStore: UserVaultStore,
+    private val memoryStore: EpisodicMemoryStore,
+    private val commitmentStore: CommitmentStore,
     private val routineEngine: RoutineEngine,
     private val deviceControls: DeviceControlTools,
     private val onStatus: (String) -> Unit,
@@ -228,6 +232,8 @@ class AgentLoopEngine(
         var recoveryHint = ""
         val installedAppsDir = appRegistry.toPromptDirectory(80)
         val personalVaultCtx = vaultSnapshot.toPlannerContextString()
+        val episodicMemCtx = memoryStore.toPromptContext(userGoal, limit = 6)
+        val commitmentsCtx = commitmentStore.toPromptContext(limit = 5)
 
         fun emitStep(active: String) {
             onStatus(active)
@@ -303,6 +309,8 @@ class AgentLoopEngine(
                 installedAppsDirectory = installedAppsDir,
                 workingMemory = workingMemory,
                 personalVaultContext = personalVaultCtx,
+                episodicMemoryContext = episodicMemCtx,
+                commitmentsContext = commitmentsCtx,
                 history = state.history,
                 recoveryHint = recoveryHint
             )
@@ -560,6 +568,18 @@ class AgentLoopEngine(
                 val (ok, msg) = routineEngine.run(rid) { emitStep(it) }
                 Triple(ok, "Routine: $rid", msg)
             }
+            "remember_fact" -> {
+                val cat = action.args["category"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank { "general" }
+                val fact = action.args["fact"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (fact.isNotBlank()) memoryStore.remember(cat, fact)
+                Triple(true, "Remembered fact", "Got it, I'll remember that: $fact")
+            }
+            "add_commitment" -> {
+                val title = action.args["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val due = action.args["due_hint"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (title.isNotBlank()) commitmentStore.add(title, due, source = "Voice")
+                Triple(true, "Added commitment", "Added '$title' to your commitments.")
+            }
             "save_preference" -> {
                 val k = action.args["key"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val v = action.args["value"]?.jsonPrimitive?.contentOrNull.orEmpty()
@@ -776,7 +796,7 @@ class AgentLoopEngine(
         private val FAST_SAFE_TOOLS = setOf(
             "open_app", "open_maps", "create_calendar_event", "set_alarm_or_timer",
             "youtube_play", "music_play", "read_notifications", "device_control",
-            "run_routine", "save_preference", "scroll", "swipe", "press_key",
+            "run_routine", "save_preference", "remember_fact", "add_commitment", "scroll", "swipe", "press_key",
             "save_fact", "web_search", "summarize_screen", "record_audio", "wait", "done"
         )
 

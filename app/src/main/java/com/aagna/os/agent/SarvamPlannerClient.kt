@@ -135,6 +135,24 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
             listOf("routine_id")
         ))
         add(toolDef(
+            "remember_fact",
+            "Save an enduring personal fact about the user, their people, habits, or projects into Long-Term Episodic Memory.",
+            buildJsonObject {
+                putJsonObject("category") { put("type", "string"); put("description", "people, habit, project, preference, event, or general") }
+                putJsonObject("fact") { put("type", "string") }
+            },
+            listOf("fact")
+        ))
+        add(toolDef(
+            "add_commitment",
+            "Add an actionable reminder, promise, or follow-up to the user's Today's Commitments checklist.",
+            buildJsonObject {
+                putJsonObject("title") { put("type", "string") }
+                putJsonObject("due_hint") { put("type", "string"); put("description", "Optional time/day hint like '5 PM' or 'tomorrow'") }
+            },
+            listOf("title")
+        ))
+        add(toolDef(
             "save_preference",
             "Save a personal shortcut into the encrypted on-device Personal Vault (home, office, gym, usual_food, diet, cab, city) so future commands work with zero repetition.",
             buildJsonObject {
@@ -302,6 +320,8 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
         installedAppsDirectory: String,
         workingMemory: Map<String, String>,
         personalVaultContext: String,
+        episodicMemoryContext: String = "",
+        commitmentsContext: String = "",
         history: List<String>,
         recoveryHint: String = ""
     ): PlannedAction = withContext(Dispatchers.IO) {
@@ -310,7 +330,7 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
         }
 
         val sysPrompt = """
-            You are Aagna v4.0 (Beast Mode), a universal voice-first Android Mobile OS Agent operating ANY app on the user's phone.
+            You are Aagna v5.0 (Personal AI OS Beast Mode), a universal voice-first Android Mobile OS Agent operating ANY app on the user's phone.
             Pick EXACTLY ONE tool call per turn.
 
             UNIVERSAL STRATEGY:
@@ -333,6 +353,12 @@ class SarvamPlannerClient(private val httpClient: OkHttpClient) {
             append("GOAL: ").append(userGoal).append('\n')
             if (personalVaultContext.isNotBlank()) {
                 append("PERSONAL VAULT: ").append(personalVaultContext).append('\n')
+            }
+            if (episodicMemoryContext.isNotBlank()) {
+                append("LONG-TERM MEMORY: ").append(episodicMemoryContext).append('\n')
+            }
+            if (commitmentsContext.isNotBlank()) {
+                append("OPEN COMMITMENTS: ").append(commitmentsContext).append('\n')
             }
             append("INSTALLED APPS: ").append(installedAppsDirectory.take(700)).append('\n')
             append("WORKING MEMORY: ").append(memoryBlock).append('\n')
